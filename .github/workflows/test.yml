@@ -1,0 +1,23 @@
+name: Offline replay
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -v
+      - run: python -m tracecheck demo --out demo.tcb
+      - run: python -m tracecheck verify demo.tcb --offline --sha256 68a77073db8d8bd2c192974d96eb1d363951e78d6aac95fe322d20d1a6e9d05a --report review.html
