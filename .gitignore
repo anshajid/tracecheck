@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.env*
+build/
+dist/
+*.tcb
+*.sqlite*
+/cases/
+/out/
+/review*.html
+.pytest_cache/
+.ruff_cache/

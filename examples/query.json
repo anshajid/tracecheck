@@ -1,0 +1,7 @@
+{
+  "from": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "to": "0xcccccccccccccccccccccccccccccccccccccccc",
+  "contract": "0xdddddddddddddddddddddddddddddddddddddddd",
+  "max_hops": 3,
+  "max_edges": 10000
+}
