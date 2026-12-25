@@ -27,6 +27,7 @@ jobs:
           node-version: "22"
       - run: node --test tests/live.test.js
       - run: node --check live/app.js
+      - run: node --check live/bridges.js
       - run: python showcase.py
       - uses: actions/upload-pages-artifact@v4
         with:

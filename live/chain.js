@@ -1,9 +1,15 @@
-/* Ethereum mainnet, read-only. API cursors are data, never request URLs. */
+/* Read-only, fixed chain endpoints. API cursors are data, never request URLs. */
 const Chain = (() => {
   "use strict";
-  const SCOUT = "https://eth.blockscout.com/api/v2";
-  const ROUTE = "https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api";
-  const RPC = "https://ethereum-rpc.publicnode.com";
+  const networks = {
+    1: {name:"Ethereum", scout:"eth.blockscout.com", rpc:"ethereum", scan:"etherscan.io", eid:30101},
+    8453: {name:"Base", scout:"base.blockscout.com", rpc:"base", scan:"basescan.org", eid:30184},
+    42161: {name:"Arbitrum", scout:"arbitrum.blockscout.com", rpc:"arbitrum-one", scan:"arbiscan.io", eid:30110},
+    10: {name:"Optimism", scout:"explorer.optimism.io", rpc:"optimism", scan:"optimistic.etherscan.io", eid:30111}
+  };
+  const scout = id => "https://" + networks[id].scout + "/api/v2";
+  const SINGLE = "0xc3d58168c5ae7397731d063d5bbf3d657854427343f4c083240f7aacaa2d0f62";
+  const BATCH = "0x4a39dc06d4c0dbc64b70af90fd698a233a518aa5d07e595d983b8c0526c8f7fb";
   const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
   const ZERO = "0x" + "0".repeat(40);
   const addr = v => typeof v === "string" && /^0x[a-fA-F0-9]{40}$/.test(v) ? v.toLowerCase() : null;
@@ -37,7 +43,7 @@ const Chain = (() => {
       route ? (x.isError === "0" ? "Success" : x.isError === "1" ? "Failed" : "Unknown") :
       x.status === "ok" ? "Success" : x.status === "error" ? "Failed" : "Unknown";
     const call = x.method || (typeof x.functionName === "string" && x.functionName.split("(")[0]);
-    return {from, to, tx, value, contract, block, index, status,
+    return {from, to, tx, value, contract, block, index, status,standard:token ? "ERC-20" : "ETH",
       decimals: decimals !== null && decimals <= 255 ? decimals : null,
       symbol: token ? symbol(x.token?.symbol ?? x.tokenSymbol) : "ETH",
       timestamp: route ? (Number(x.timeStamp) * 1000 || null) : Date.parse(x.timestamp) || null,
@@ -45,12 +51,41 @@ const Chain = (() => {
         (value === "0" ? "Call" : "Transfer"),
       blockHash: hash(x.block_hash ?? x.blockHash)};
   }
+  function nft(x) {
+    const standard = x.token?.type;
+    if (!["ERC-721","ERC-1155"].includes(standard)) return null;
+    const tokenId = raw(x.total?.token_id);
+    const value = standard === "ERC-721" ? "1" : raw(x.total?.value);
+    const from = addr(x.from?.hash), to = addr(x.to?.hash), contract = addr(x.token.address_hash);
+    const tx = hash(x.transaction_hash), block = count(x.block_number), index = count(x.log_index);
+    if (tokenId === null || value === null || !from || !to || !contract || !tx || block === null || index === null) return null;
+    return {standard,tokenId,value,from,to,contract,tx,block,index,status:"Indexed",decimals:0,
+      symbol:symbol(x.token.symbol),timestamp:Date.parse(x.timestamp)||null,method:"Transfer",blockHash:hash(x.block_hash)};
+  }
+  function internal(x) {
+    // Delegate calls can inherit msg.value without moving ETH.
+    const method = String(x.type).toLowerCase();
+    if (!["call","create","create2","selfdestruct","suicide"].includes(method) ||
+        x.success !== true || x.error || raw(x.value) === "0") return null;
+    const tx = hash(x.transaction_hash), from = addr(x.from?.hash), to = addr(x.to?.hash) || addr(x.created_contract?.hash);
+    const block = count(x.block_number), index = count(x.index), value = raw(x.value);
+    if (!tx || !from || !to || block === null || index === null || index === 0 || !value) return null;
+    return {tx,from,to,block,index,value,txIndex:count(x.transaction_index),method,standard:"Internal ETH",
+      contract:"eth",status:"Success",decimals:18,symbol:"ETH",timestamp:Date.parse(x.timestamp)||null,blockHash:hash(x.block_hash)};
+  }
+  const assetKey = e => e.tokenId === undefined ? e.contract : [e.standard,e.contract,e.tokenId].join(":");
   const eligible = e => !!(e && e.to && e.to !== ZERO && e.from !== ZERO && e.value !== "0" &&
     (e.status === "Success" || e.status === "Indexed"));
   function later(a, b) {
-    if (!eligible(a) || !eligible(b) || b.from !== a.to || a.contract !== b.contract) return false;
+    if (!eligible(a) || !eligible(b) || b.from !== a.to || assetKey(a) !== assetKey(b) || a.chainId !== b.chainId) return false;
     if (a.block !== b.block) return b.block > a.block;
     if (a.blockHash && b.blockHash && a.blockHash !== b.blockHash) return false;
+    if (a.contract === "eth") {
+      const position = e => e.standard === "Internal ETH" ? e.txIndex : e.index;
+      const step = e => e.standard === "Internal ETH" ? e.index : 0;
+      if (a.tx === b.tx) return step(b) > step(a);
+      return position(a) != null && position(b) != null && position(b) > position(a);
+    }
     return a.index !== null && b.index !== null && b.index > a.index;
   }
   function unique(rows) {
@@ -58,7 +93,7 @@ const Chain = (() => {
     return rows.filter(e => {
       // Some indexers omit the log index. Preserve indistinguishable records.
       if (e.contract !== "eth" && e.index === null) return true;
-      const key = [e.tx, e.contract, e.index].join(":");
+      const key = [e.chainId, e.tx, e.standard, assetKey(e), e.index, e.batchIndex].join(":");
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -74,7 +109,7 @@ const Chain = (() => {
       const response = await fetch(url, {signal:controller.signal, credentials:"omit",
         referrerPolicy:"no-referrer", redirect:"error", cache:"no-store",
         ...(body ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)} : {})});
-      if (!response.ok) throw new Error("HTTP " + response.status);
+      if (!response.ok) throw Object.assign(new Error("HTTP " + response.status),{status:response.status});
       if (Number(response.headers.get("content-length")) > 8000000) throw new Error("Oversized response");
       return await response.json();
     } finally {
@@ -82,28 +117,49 @@ const Chain = (() => {
       signal.removeEventListener("abort", abort);
     }
   }
-  async function rpc(method, key, signal) {
-    const r = await request(RPC, signal, {id:1,jsonrpc:"2.0",method,params:[key]});
+  async function rpc(method, key, signal, id=1) {
+    const url = "https://" + networks[id].rpc + "-rpc.publicnode.com";
+    const r = await request(url, signal, {id:1,jsonrpc:"2.0",method,params:[key]});
     if (r.error || r.id !== 1 || !Object.hasOwn(r,"result")) throw new Error("RPC unavailable");
     return r.result;
   }
-  function decodeLog(log, transaction) {
+  function decodeLogs(log, transaction) {
     const topics = log.topics;
-    if (topics?.[0]?.toLowerCase() !== TRANSFER) return null;
-    // Four indexed topics indicate a different event shape, e.g. an NFT.
-    if (topics.length === 4 && log.data === "0x") return null;
-    if (topics.length !== 3 || !hash(log.data) || !topics.slice(1).every(t => /^0x0{24}[0-9a-f]{40}$/i.test(t))
-      || !addr(log.address) || log.removed || hash(log.transactionHash) !== transaction.tx
-      || hash(log.blockHash) !== transaction.blockHash || Number(log.blockNumber) !== transaction.block
-      || !Number.isSafeInteger(Number(log.logIndex))) throw new Error("Inconsistent transfer log");
-    return {...transaction, contract:addr(log.address),symbol:"Token",decimals:null,
-      from:addr("0x"+topics[1].slice(-40)),to:addr("0x"+topics[2].slice(-40)),
-      value:BigInt(log.data).toString(),method:"Transfer",status:"Indexed",index:Number(log.logIndex)};
+    const signature = topics?.[0]?.toLowerCase();
+    if (![TRANSFER,SINGLE,BATCH].includes(signature)) return [];
+    const index = Number(log.logIndex);
+    if (!addr(log.address) || log.removed || hash(log.transactionHash) !== transaction.tx
+        || !transaction.blockHash || hash(log.blockHash) !== transaction.blockHash
+        || Number(log.blockNumber) !== transaction.block || !/^0x[0-9a-f]+$/i.test(log.logIndex)
+        || !Number.isSafeInteger(index)) throw new Error("Inconsistent transfer log");
+    const multi = signature !== TRANSFER;
+    const start = multi ? 2 : 1;
+    const parties = topics.slice(start,start+2);
+    if (parties.length !== 2 || !parties.every(t => /^0x0{24}[0-9a-f]{40}$/i.test(t))) throw new Error("Bad parties");
+    const event = {...transaction, contract:addr(log.address),symbol:"Token",decimals:null,
+      from:addr("0x"+parties[0].slice(-40)), to:addr("0x"+parties[1].slice(-40)),
+      method:"Transfer",status:"Indexed",index};
+    if (!multi && topics.length === 3 && hash(log.data))
+      return [{...event,standard:"ERC-20",value:BigInt(log.data).toString()}];
+    if (!multi && topics.length === 4 && hash(topics[3]) && log.data === "0x")
+      return [{...event,standard:"ERC-721",decimals:0,value:"1",tokenId:BigInt(topics[3]).toString()}];
+    if (!multi || topics.length !== 4 || !/^0x0{24}[0-9a-f]{40}$/i.test(topics[1]) ||
+        !/^0x[0-9a-f]+$/i.test(log.data) || (log.data.length-2)%64) throw new Error("Bad event shape");
+    const n = (log.data.length-2)/64;
+    const word = i => BigInt("0x"+log.data.slice(2+i*64,66+i*64));
+    const item = (id,quantity,batchIndex) => ({...event,standard:"ERC-1155",decimals:0,
+      tokenId:id.toString(),value:quantity.toString(),batchIndex});
+    if (signature === SINGLE && n === 2) return [item(word(0),word(1))];
+    if (signature !== BATCH || n < 4 || word(0) !== 64n) throw new Error("Bad batch");
+    const length = Number(word(2));
+    if (length > 2048 || n !== length*2+4 || word(1) !== BigInt((length+3)*32) ||
+        word(length+3) !== BigInt(length)) throw new Error("Bad batch offsets");
+    return Array.from({length},(_,i) => item(word(3+i),word(4+length+i),i));
   }
-  async function rpcTransaction(key, signal) {
-    const [tx, receipt] = await Promise.all([rpc("eth_getTransactionByHash",key,signal),
-      rpc("eth_getTransactionReceipt",key,signal)]);
-    if (!tx) throw new Error("Transaction not found on Ethereum mainnet. Check the hash or retry after it is indexed.");
+  async function rpcTransaction(key, signal, id) {
+    const [tx, receipt] = await Promise.all([rpc("eth_getTransactionByHash",key,signal,id),
+      rpc("eth_getTransactionReceipt",key,signal,id)]);
+    if (!tx) throw new Error("Transaction not found on the selected network. Check the hash or retry after it is indexed.");
     if (hash(tx.hash) !== key || !addr(tx.from)) throw new Error("Unmatched transaction");
     if (receipt && (hash(receipt.transactionHash) !== key || hash(receipt.blockHash) !== hash(tx.blockHash)
       || receipt.blockNumber !== tx.blockNumber || receipt.transactionIndex !== tx.transactionIndex)) {
@@ -119,7 +175,7 @@ const Chain = (() => {
     const rows = [main];
     if (main.status === "Success") {
       for (const log of receipt.logs) {
-        try { const e = decodeLog(log,main); if (e) rows.push(e); }
+        try { rows.push(...decodeLogs(log,main)); }
         catch { if (!notes.includes("Skipped malformed transfer logs.")) notes.push("Skipped malformed transfer logs."); }
       }
     }
@@ -135,27 +191,30 @@ const Chain = (() => {
     }
     return Object.keys(out).length ? out : null;
   }
-  async function page(key, spec, signal) {
-    const {token, follow, cursor} = spec;
+  async function page(key, spec, signal, id) {
+    const {token, follow, cursor, calls, collectibles, instance} = spec;
     const isTx = !!hash(key);
-    const path = (isTx ? "/transactions/" : "/addresses/") + key + (token ? "/token-transfers" : "/transactions");
-    const params = new URLSearchParams({...cursor,...(token ? {type:"ERC-20"} : {}),
-      ...(follow ? {filter:"from"} : {}),...(token && follow ? {token:follow.contract} : {})});
+    const path = instance ? "/tokens/"+key+"/instances/"+instance.tokenId+"/transfers" :
+      (isTx ? "/transactions/" : "/addresses/") + key +
+      (calls ? "/internal-transactions" : token ? "/token-transfers" : "/transactions");
+    const options = instance ? {} : calls ? {include_zero_value:false} : token ? {type:collectibles ? "ERC-721,ERC-1155" : "ERC-20"} : {};
+    const params = new URLSearchParams({...cursor,...options,...(follow ? {filter:"from"} : {}),
+      ...(token && follow ? {token:follow.contract} : {})});
     let items, next, source = "Blockscout";
     try {
       if (spec.routePage) throw new Error("Use Routescan");
-      const data = await request(SCOUT + path + "?" + params, signal, null, follow && !cursor ? 5500 : 12000);
-      if (!Array.isArray(data.items) || data.items.length > 200) throw new Error("Missing items");
+      const data = await request(scout(id) + path + "?" + params, signal, null, follow && !cursor ? 5500 : 10000);
+      if (!Array.isArray(data.items) || data.items.length > 200 || data.meta?.status === 0) throw new Error("Missing items");
       items = data.items;
       const nextCursor = cursorParams(data.next_page_params);
       if (nextCursor) next = {...spec,cursor:nextCursor};
     } catch (error) {
-      if (isTx || cursor || signal.aborted) throw error;
+      if (isTx || calls || collectibles || cursor || signal.aborted) throw error;
       const n = spec.routePage || 1;
       const p = new URLSearchParams({module:"account",action:token ? "tokentx" : "txlist",
         address:key,sort:"desc",page:n,offset:50,
         ...(follow ? {startblock:follow.block} : {}),...(follow && token ? {contractaddress:follow.contract} : {})});
-      const data = await request(ROUTE + "?" + p,signal);
+      const data = await request("https://api.routescan.io/v2/network/mainnet/evm/"+id+"/etherscan/api?" + p,signal);
       if (!Array.isArray(data.result) || data.result.length > 200 ||
          (data.status !== "1" && !/no (transactions|records) found/i.test(data.message))) throw error;
       items = data.result;
@@ -165,19 +224,25 @@ const Chain = (() => {
     const rows = [];
     let skipped = 0;
     for (const item of items) {
-      const e = item && transfer(item, token, source === "Routescan");
-      if (!e || (isTx ? e.tx !== key : (e.from !== key && e.to !== key))) { skipped++; continue; }
+      if (calls && item && (item.value === "0" || item.success === false || item.error ||
+         ["delegatecall","staticcall","callcode"].includes(item.type) || item.index===0)) continue;
+      const e = item && (calls ? internal(item) : collectibles ? nft(item) : transfer(item, token, source === "Routescan"));
+      if (!e || (instance ? assetKey(e) !== assetKey(instance) :
+         isTx ? e.tx !== key : (e.from !== key && e.to !== key))) { skipped++; continue; }
+      e.chainId = id;
       if (!follow || later(follow, e)) rows.push(e);
     }
     return {rows,source,next,skipped};
   }
-  async function loadPages(key,specs,signal) {
-    const settled = await Promise.allSettled(specs.map(s => page(key,s,signal)));
+  async function loadPages(key,specs,signal,id=1) {
+    const settled = await Promise.allSettled(specs.map(s => page(key,s,signal,id)));
     const data = {rows:[], more:[], notes:[], source:[], retry:[]};
     settled.forEach((item,i) => {
       if (item.status === "rejected") {
-        data.notes.push((specs[i].token ? "ERC-20" : "ETH") + " history unavailable. Retry to check for missing records.");
-        data.retry.push(specs[i]);
+        const spec = specs[i];
+        const label = spec.calls ? "Internal ETH" : spec.collectibles ? "NFT" : spec.token ? "ERC-20" : "ETH";
+        data.notes.push(label + " history unavailable. Retry to check for missing records.");
+        data.retry.push(spec);
         return;
       }
       const p = item.value;
@@ -190,44 +255,79 @@ const Chain = (() => {
     if (data.source.includes("Routescan")) data.notes.push("Routescan fallback · Token log order may be unavailable.");
     return data;
   }
-  async function lookup(key, signal) {
-    if (hash(key)) {
-      let detail;
-      try {
-        detail = await request(SCOUT + "/transactions/" + key,signal);
-        const main = transfer(detail,false);
-        if (!main || main.tx !== key) throw new Error("Unknown transaction");
-        const data = {key,kind:"transaction",rows:[main],notes:[],source:["Blockscout"],more:[],
-          fee:raw(detail.fee?.value), confirmations:count(detail.confirmations)};
-        if (main.status === "Success") {
-          const p = await page(key,{token:true},signal);
-          if (p.rows.some(e => e.block !== main.block || (main.blockHash && e.blockHash && e.blockHash !== main.blockHash))) {
-            throw new Error("Block mismatch");
-          }
-          data.rows.push(...p.rows.map(e => ({...e,timestamp:main.timestamp})));
-          if (p.next) data.more.push(p.next);
-          if (p.skipped) data.notes.push(p.skipped+" unsupported records skipped.");
-        }
-        return data;
-      } catch {
-        try { return await rpcTransaction(key,signal); }
-        catch (err) {
-          const main = detail && transfer(detail,false);
-          if (main && main.tx === key) return {key,kind:"transaction",rows:[main],more:[],source:["Blockscout"],
-            notes:["Token logs unavailable. The transaction summary is partial."]};
-          if (err.message.startsWith("Transaction ")) throw err;
-          throw new Error("Transaction providers unavailable. Retry in a moment.");
-        }
+  function feeds(follow) {
+    const types = follow ? follow.contract === "eth" ? [{token:false},{calls:true}]
+        : [{token:true,collectibles:follow.tokenId !== undefined}]
+        : [{token:false},{token:true},{token:true,collectibles:true},{calls:true}];
+    return types.map(s => ({...s,follow}));
+  }
+  async function txLookup(key,signal,id) {
+    let data, detail;
+    try {
+      detail = await request(scout(id) + "/transactions/" + key,signal);
+      const main = transfer(detail,false);
+      if (!main || main.tx !== key) throw new Error("Unknown transaction");
+      data = {key,kind:"transaction",rows:[main],notes:[],source:["Blockscout"],more:[],
+        fee:raw(detail.fee?.value),confirmations:count(detail.confirmations)};
+    } catch {
+      try { data = await rpcTransaction(key,signal,id); }
+      catch (err) {
+        if (err.message.startsWith("Transaction ")) throw err;
+        throw new Error("Transaction providers unavailable on "+networks[id].name+". Retry in a moment.");
       }
     }
-    if (!addr(key)) throw new Error("Invalid address");
-    const [summary, pages] = await Promise.all([
-      request(SCOUT + "/addresses/" + key,signal).catch(() => null),
-      loadPages(key,[{token:false},{token:true}],signal)]);
-    if (!pages.source.length) throw new Error("Both history providers are unavailable. Retry in a moment.");
-    const balance = addr(summary?.hash) === key ? raw(summary.coin_balance) : null;
-    return {...pages,key,kind:"address",balance};
+    const main = data.rows[0];
+    if (main.status === "Success") {
+      const specs = data.source[0] === "PublicNode" ? [{calls:true}] : feeds().slice(1);
+      const p = await loadPages(key,specs,signal,id);
+      if (p.rows.some(e => e.block !== main.block || (main.blockHash && e.blockHash && e.blockHash !== main.blockHash)))
+        throw new Error("Block mismatch. Retry after the block settles.");
+      if (p.retry.some(s=>s.token)) {
+        try {
+          const fallback = await rpcTransaction(key,signal,id);
+          if (!main.blockHash || fallback.rows[0].blockHash !== main.blockHash ||
+              fallback.rows[0].status !== "Success") throw new Error("Mismatch");
+          for (const e of fallback.rows.slice(1)) {
+            if (p.retry.some(s=>s.token && !!s.collectibles === (e.tokenId !== undefined))) p.rows.push(e);
+          }
+          p.source.push("PublicNode");
+          p.notes = [...p.notes.filter(n=>!n.startsWith("ERC-20 history") && !n.startsWith("NFT history")),...fallback.notes];
+        } catch { /* Retain the explicit missing-stream diagnostics. */ }
+      }
+      data.rows.push(...p.rows.map(e => ({...e,timestamp:main.timestamp || e.timestamp})));
+      data.more = p.more;
+      data.source = [...new Set(data.source.concat(p.source))];
+      data.notes.push(...p.notes);
+    }
+    return data;
   }
-  return {identify,addr,hash,decimal,transfer,decodeLog,eligible,later,unique,lookup,loadPages,ZERO};
+  async function lookup(key, signal, id=1) {
+    if (!Object.hasOwn(networks,id)) throw new Error("Choose a supported network");
+    let data;
+    if (hash(key)) data = await txLookup(key,signal,id);
+    else {
+      if (!addr(key)) throw new Error("Invalid address");
+      const [summary, pages] = await Promise.all([
+        request(scout(id) + "/addresses/" + key,signal).catch(() => null),
+        loadPages(key,feeds(),signal,id)]);
+      let balance = addr(summary?.hash) === key ? raw(summary.coin_balance) : null;
+      if (!pages.source.length) {
+        try {
+          const b = await request("https://"+networks[id].rpc+"-rpc.publicnode.com",signal,
+            {id:1,jsonrpc:"2.0",method:"eth_getBalance",params:[key,"latest"]});
+          if (!/^0x[0-9a-f]+$/i.test(b.result)) throw new Error();
+          balance = BigInt(b.result).toString();
+          pages.source.push("PublicNode");
+          pages.notes = ["Only the balance is available. History providers are offline for this network. Try a transaction hash."];
+        } catch { throw new Error("History providers unavailable on "+networks[id].name+". Retry in a moment."); }
+      }
+      data = {...pages,key,kind:"address",balance};
+    }
+    data.chainId = id;
+    for (const row of data.rows) row.chainId = id;
+    return data;
+  }
+  return {identify,addr,hash,decimal,transfer,decodeLogs,eligible,later,unique,lookup,loadPages,ZERO,
+    networks,internal,nft,assetKey,feeds,request};
 })();
 if (typeof module !== "undefined") module.exports = Chain;

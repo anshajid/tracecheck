@@ -2,22 +2,32 @@
 
 [![Offline replay](https://github.com/anshajid/tracecheck/actions/workflows/test.yml/badge.svg)](https://github.com/anshajid/tracecheck/actions/workflows/test.yml)
 
-[**Trace an Ethereum address or transaction ↗**](https://anshajid.github.io/tracecheck/) · [Offline demo](https://anshajid.github.io/tracecheck/route.html) · [Backup route](https://anshajid.github.io/tracecheck/alternate.html) · [Missing receipt](https://anshajid.github.io/tracecheck/missing.html) · [Empty logs](https://anshajid.github.io/tracecheck/empty.html)
+[**Trace a wallet or transaction ↗**](https://anshajid.github.io/tracecheck/) · [Offline demo](https://anshajid.github.io/tracecheck/route.html) · [Backup route](https://anshajid.github.io/tracecheck/alternate.html) · [Missing receipt](https://anshajid.github.io/tracecheck/missing.html) · [Empty logs](https://anshajid.github.io/tracecheck/empty.html)
 
-Explore Ethereum mainnet activity in your browser or use the Python CLI to build and independently replay evidence packets.
+Trace ETH, internal transfers, ERC-20 tokens and NFTs across Ethereum, Arbitrum One, Optimism and Base. Follow a reported bridge link into a destination transaction. The separate Python CLI builds and replays offline Ethereum ERC-20 evidence packets.
 
-[![TraceCheck live Ethereum search](examples/live.png)](https://anshajid.github.io/tracecheck/)
+[![TraceCheck network selector and live search](examples/live.png)](https://anshajid.github.io/tracecheck/)
 
 ## Trace live activity
 
-1. Paste a public Ethereum address (0x + 40 hex characters) or a public transaction hash (0x + 64 hex characters). You can also try the **Wallet** and **Token swap** examples. Both fetch real data.
-2. Select **Trace**. Filter the ledger by asset, direction or text. Choose any record to map the sender and recipient, then select **Inspect** for full identifiers and exact units.
-3. Select **Follow recipient** to find later positive transfers sent by that recipient in the same asset. Use **Load more** for older pages or **Back** to explore another branch. Select either address on the map to start a fresh address lookup.
-4. **Export JSON** saves all loaded records, the selected path, provider names and coverage notes. The live snapshot is separate from a verifiable CLI packet.
+1. Select the network and paste a public address (0x + 40 hex characters) or transaction hash (0x + 64 hex characters). Choose **Trace**. The example buttons run live Ethereum queries.
+2. Filter the ledger by type, asset, direction or text. Select a record to map the sender and recipient, then **Inspect** for full identifiers and exact units.
+3. Select **Follow recipient** to find later positive transfers in the same asset on that network. Use **Load more** for another page or **Back** to explore another branch.
+4. **Export JSON** saves the selected network, loaded records, selected path, available bridge links and coverage notes. The live snapshot is separate from a verifiable CLI packet.
 
-The explorer needs no sign-in, wallet connection or personal API key. Enter public identifiers only. Never submit a private key or recovery phrase. A hex private key can look exactly like a transaction hash. Your browser sends lookups directly to [Blockscout](https://eth.blockscout.com/), with [Routescan](https://routescan.io/) for address history and [PublicNode](https://ethereum.publicnode.com/) for transaction fallbacks. No search is saved by TraceCheck after a reload. Providers may log requests, impose limits or change access.
+| Live example | What to inspect |
+| --- | --- |
+| Internal ETH | Inspect the call type, transaction index and internal call index. The filter includes successful positive-value calls and excludes reverted calls, zero-value calls, delegate calls and duplicate root transfers. |
+| NFT | Choose **NFT history** to see earlier transfers for the same collection and token ID. The ledger handles ERC-721 and ERC-1155 quantities. |
+| Bridge | Choose the destination in **Cross-chain links** to open the Base fill of an Ethereum deposit. **Inspect link** shows the protocol reference and both hashes when known. |
 
-The live view covers top-level ETH transactions and indexed ERC-20 events. Internal ETH transfers, NFTs, swaps across different contracts and cross-chain routes are outside path tracing. The explorer compares block numbers and, within a block, transaction or log indices. Missing indices prevent same-block chaining. A potential continuation cannot prove the same funds moved. Coverage depends on the loaded pages and the providers. Token symbols and decimals come from third parties. Check the contract address before interpreting an amount.
+### Coverage and privacy
+
+The explorer needs no sign-in, wallet connection or personal API key. Enter public identifiers only. Never submit a private key or recovery phrase. A hex private key can look exactly like a transaction hash. Your browser sends identifiers directly to the selected network's Blockscout explorer, [Across](https://app.across.to/) and [LayerZero Scan](https://layerzeroscan.com/). [Routescan](https://routescan.io/) and [PublicNode](https://www.publicnode.com/) provide fallbacks. Providers may log requests, impose limits or change access.
+
+Cross-chain links rely on reported Across deposits and LayerZero messages between the four supported networks. Start with the Across deposit hash. A LayerZero message can be found from either indexed leg. Wallet searches check a recent page of source activity. A message can carry data without moving assets. Missing provider results do not establish absence. TraceCheck never joins different chains by matching amounts, symbols or addresses alone.
+
+Within a chain, the explorer compares block numbers, transaction positions, internal call indices or log indices as appropriate. It keeps different contracts and NFT IDs separate. When indexes are unavailable, an RPC fallback may return only the wallet balance or a transaction receipt without internal calls, token metadata or historical activity. Consult coverage notes before interpreting counts. Token names and symbols can be misleading. A potential continuation cannot prove the same funds moved.
 
 ## Try the evidence review
 
