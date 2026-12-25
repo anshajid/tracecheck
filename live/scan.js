@@ -15,13 +15,23 @@ function historyControls(callbacks) {
     $("access-note").textContent=direct ?
       "A paid plan with Base access is required. The key goes only to Etherscan and is never saved." :
       location.origin===local ? "This local edition uses Etherscan’s read-only index. No API key needed." :
-      "Run the helper on this computer to query Etherscan without a key.";
+      "Run the helper on this computer first. If the browser blocks local access, open the local edition directly.";
     if (!direct && location.origin!==local) {
+      const open=document.createElement("a");
+      open.href=local+"/#base";
+      open.target="_blank";
+      open.rel="noopener noreferrer";
+      open.textContent=" Open local edition ↗";
+      open.onclick=()=>{
+        const address=Chain.addr($("key").value.trim());
+        open.href=local+"/#base"+(address?"/"+address:"");
+      };
+      $("access-note").append(open);
       const link=document.createElement("a");
       link.href="./tracecheck-local.zip";
       link.target="_blank";
       link.rel="noopener noreferrer";
-      link.textContent=" Download local edition ↓";
+      link.textContent=" · Download ZIP ↓";
       $("access-note").append(link);
       const guide=document.createElement("a");
       guide.href="https://github.com/anshajid/tracecheck#full-wallet-history";
@@ -195,5 +205,11 @@ function historyControls(callbacks) {
     storage(false,"Saved scan removed. Loaded results stay in this tab.");
   };
   H.store("has").then(value=>storage(!!value)).catch(()=>{ $("remember").checked=false;storage(false,"Local storage unavailable."); });
+  if (location.origin===local && /^#base(?:\/0x[\da-f]{40})?$/.test(location.hash)) {
+    $("chain").value="8453";
+    $("key").value=Chain.addr(location.hash.split("/")[1]) || "";
+    window.history.replaceState(null,"",location.pathname);
+    mode(true);
+  }
   return {show,submit:()=>{ if (full) start();return full; }};
 }
