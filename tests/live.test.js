@@ -170,3 +170,111 @@ test("bridge index outage differs from no bridge match",async t=>{
   assert.deepEqual(r.unavailable,["Across"]);
   assert.deepEqual(r.links,[]);
 });
+
+const Base=require("../live/base.js");
+test("Base locates the block of a nonce change even with reordered RPC batches",async t=>{
+  mock(t,async (url,opts)=>{
+    assert.equal(url,"https://base-mainnet.public.blastapi.io");
+    const input=JSON.parse(opts.body);
+    const value=q=>({id:q.id,result:Number(q.params[1])>=45434065?"0x46":"0x0"});
+    return reply(Array.isArray(input)?input.map(value).reverse():value(input));
+  });
+  assert.equal(await Base.lastSent(A,74880000,signal()),45434065);
+  assert.equal(await Base.lastSent(A,45000000,signal()),null);
+});
+test("Base keeps only successful value calls, including repeated amounts on different paths",()=>{
+  const trace=(path,error=null)=>({transactionHash:tx,blockHash:word("2"),blockNumber:10,transactionPosition:7,
+    traceAddress:path,type:"call",action:{callType:"call",from:A,to:B,value:"0x1"},error});
+  const list=[trace([]),trace([0],"Reverted"),trace([0,0]),trace([1]),trace([2])];
+  const rows=Base.traces(list,10,word("2"),123,tx);
+  assert.deepEqual(rows.map(e=>e.tracePath),[[1],[2]]);
+  assert.equal(C.unique(rows).length,2);
+  assert.throws(()=>Base.traces(list,11,word("2"),123,tx));
+  assert.throws(()=>Base.traces(list,10,word("2"),123,word("3")));
+});
+test("Base wallet pages expose scan boundaries and discard unrelated transactions",async t=>{
+  mock(t,async (url,opts)=>{
+    const q=JSON.parse(opts.body);
+    if (q.method==="eth_blockNumber") return reply({id:1,result:"0x99999"});
+    if (q.method==="eth_getBalance") return reply({id:1,result:"0x10"});
+    assert.deepEqual([q.fromBlock,q.toBlock],[10001,20000]);
+    assert.ok(q.traces.length && q.logs.length);
+    const header={number:20000,timestamp:123,hash:word("2")};
+    const item={hash:tx,transactionIndex:1,from:A,to:B,status:1,value:"0x123"};
+    return reply({header,transactions:[item,{...item,hash:word("3"),from:D}]});
+  });
+  const r=await C.lookup(A,signal(),8453,{end:20000});
+  assert.equal(r.balance,"16");
+  assert.equal(r.rows.length,1);
+  assert.equal(r.rows[0].value,"291");
+  assert.equal(r.more[0].end,10000);
+  assert.equal(r.coverage[0].start,10001);
+});
+test("older Base blocks fall back to exact native and bounded log coverage",async t=>{
+  mock(t,async (url,opts)=>{
+    const q=JSON.parse(opts.body);
+    if (url.includes("sqd.dev")) return new Response("",{status:529});
+    const item={hash:tx,blockHash:word("2"),blockNumber:"0x64",transactionIndex:"0x2",from:A,to:B,value:"0x3"};
+    const block={number:"0x64",hash:item.blockHash,timestamp:"0x7",transactions:[item]};
+    const root={transactionHash:tx,blockHash:item.blockHash,blockNumber:100,transactionPosition:2,traceAddress:[]};
+    return reply({id:q.id,result:({eth_blockNumber:"0xff",eth_getBalance:"0x0",eth_getBlockByNumber:block,trace_block:[root],eth_getLogs:[]})[q.method]});
+  });
+  const r=await C.lookup(A,signal(),8453,{end:100});
+  assert.equal(r.rows[0].status,"Success");
+  assert.deepEqual(r.source,["dRPC"]);
+  assert.ok(r.coverage.some(c=>c.scope==="transactions" && c.start===100));
+  assert.ok(r.coverage.some(c=>c.scope==="token logs" && c.start===1));
+});
+test("Polygon and Celo native labels and follow-up feeds use the correct currency",async t=>{
+  mock(t,async url=>reply(url.endsWith(tx) ? ref : {items:[]}));
+  for (const [id,symbol] of [[137,"POL"],[42220,"CELO"]]) {
+    const {rows}=await C.lookup(tx,signal(),id);
+    assert.equal(rows[0].symbol,symbol);
+    assert.equal(rows[0].standard,symbol);
+    assert.equal(C.feeds(rows[0])[1].calls,true);
+  }
+});
+test("Wormhole translates protocol IDs and rejects mismatched emitter, chain or wallet",()=>{
+  const x={emitterChain:2,sourceChain:{chainId:2,from:A,transaction:{txHash:tx}},
+    targetChain:{chainId:30,transaction:{txHash:word("2")},status:"completed"}};
+  assert.equal(Bridges.wormhole(x,tx,1).to,8453);
+  assert.equal(Bridges.wormhole(x,word("2"),8453).from,1);
+  assert.equal(Bridges.wormhole(x,B,1),null);
+  assert.equal(Bridges.wormhole(x,tx,8453),null);
+  assert.equal(Bridges.wormhole({...x,emitterChain:5},tx,1),null);
+});
+test("Axelar rejects a mismatched executed leg and preserves pending messages",()=>{
+  const call={transactionHash:tx,chain:"ethereum",returnValues:{destinationChain:"base"}};
+  const executed={sourceTransactionHash:tx,chain:"base",transactionHash:word("2")};
+  assert.equal(Bridges.axelar({call,executed},tx,1).destination,word("2"));
+  assert.equal(Bridges.axelar({call},tx,1).destination,null);
+  assert.equal(Bridges.axelar({call,executed:{...executed,sourceTransactionHash:word("3")}},tx,1),null);
+});
+test("LI.FI routes must cross chains and match the requested leg",()=>{
+  const x={sending:{txHash:tx,chainId:1},receiving:{txHash:word("2"),chainId:137},fromAddress:A,tool:"relay"};
+  assert.equal(Bridges.lifi(x,word("2"),137).tool,"relay");
+  assert.equal(Bridges.lifi(x,A,1).to,137);
+  assert.equal(Bridges.lifi(x,B,1),null);
+  assert.equal(Bridges.lifi(x,tx,137),null);
+  assert.equal(Bridges.lifi({...x,receiving:{chainId:1}},tx,1),null);
+});
+test("Base reads token units at the event block and keeps raw quantities intact",async t=>{
+  const topic=a=>"0x"+a.slice(2).padStart(64,"0");
+  const encoded=n=>"0x"+n.toString(16).padStart(64,"0");
+  const log={transactionHash:tx,logIndex:2,address:D,topics:[C.TRANSFER,topic(A),topic(B)],data:encoded(1234567)};
+  mock(t,async (url,opts)=>{
+    if (url.includes("sqd.dev")) return reply({header:{number:100,hash:word("2"),timestamp:77},logs:[log]});
+    const calls=JSON.parse(opts.body);
+    assert.equal(calls[0].params[1],"0x64");
+    return reply([{id:1,result:encoded(6)},{id:0,result:"0x"+"55534443".padEnd(64,"0")}]);
+  });
+  const r=await Base.page(A,{end:100},signal());
+  assert.equal(r.rows[0].value,"1234567");
+  assert.equal(r.rows[0].symbol,"USDC");
+  assert.equal(C.decimal(r.rows[0].value,r.rows[0].decimals),"1.234567");
+});
+test("Base never treats an incomplete stream as a fully covered range",async t=>{
+  mock(t,async url=>url.includes("sqd.dev") ? reply({header:{number:99,hash:word("2"),timestamp:77}})
+    : new Response("",{status:503}));
+  await assert.rejects(Base.page(A,{end:100},signal()),/history unavailable/);
+});

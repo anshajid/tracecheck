@@ -4,13 +4,13 @@
 
 [**Trace a wallet or transaction ↗**](https://anshajid.github.io/tracecheck/) · [Offline demo](https://anshajid.github.io/tracecheck/route.html) · [Backup route](https://anshajid.github.io/tracecheck/alternate.html) · [Missing receipt](https://anshajid.github.io/tracecheck/missing.html) · [Empty logs](https://anshajid.github.io/tracecheck/empty.html)
 
-Trace ETH, internal transfers, ERC-20 tokens and NFTs across Ethereum, Arbitrum One, Optimism and Base. Follow a reported bridge link into a destination transaction. The separate Python CLI builds and replays offline Ethereum ERC-20 evidence packets.
+Trace native transfers, internal calls, ERC-20 tokens and NFTs across **Ethereum, Base, Arbitrum One, Optimism, Polygon, Unichain, Ink, Soneium and Celo**. Polygon uses POL and Celo uses CELO. The other seven networks use ETH. Follow a reported bridge link into a destination transaction. The separate Python CLI builds and replays offline Ethereum ERC-20 evidence packets.
 
 [![TraceCheck network selector and live search](examples/live.png)](https://anshajid.github.io/tracecheck/)
 
 ## Trace live activity
 
-1. Select the network and paste a public address (0x + 40 hex characters) or transaction hash (0x + 64 hex characters). Choose **Trace**. The example buttons run live Ethereum queries.
+1. Select the network and paste a public address (0x + 40 hex characters) or transaction hash (0x + 64 hex characters). Choose **Trace**. The examples run live queries on Ethereum and Base.
 2. Filter the ledger by type, asset, direction or text. Select a record to map the sender and recipient, then **Inspect** for full identifiers and exact units.
 3. Select **Follow recipient** to find later positive transfers in the same asset on that network. Use **Load more** for another page or **Back** to explore another branch.
 4. **Export JSON** saves the selected network, loaded records, selected path, available bridge links and coverage notes. The live snapshot is separate from a verifiable CLI packet.
@@ -20,12 +20,35 @@ Trace ETH, internal transfers, ERC-20 tokens and NFTs across Ethereum, Arbitrum 
 | Internal ETH | Inspect the call type, transaction index and internal call index. The filter includes successful positive-value calls and excludes reverted calls, zero-value calls, delegate calls and duplicate root transfers. |
 | NFT | Choose **NFT history** to see earlier transfers for the same collection and token ID. The ledger handles ERC-721 and ERC-1155 quantities. |
 | Bridge | Choose the destination in **Cross-chain links** to open the Base fill of an Ethereum deposit. **Inspect link** shows the protocol reference and both hashes when known. |
+| Base history | Try **Previous outgoing** to find an older active block. Enter **45434065** and select **Go to block** to inspect an archived example. |
+
+### Base history
+
+Base lookups run in your browser without a paid key. The **Base history** panel and JSON export list which blocks were checked for each type of record.
+
+- **Latest** requests up to 10,000 blocks from [SQD](https://docs.sqd.dev/). When no outgoing transaction appears, TraceCheck also looks for the wallet’s last earlier nonce change and fetches that block.
+- **Previous outgoing** uses historical account nonces to find an earlier block. The ledger only shows transactions and logs returned by a provider. Contract creation and delegated accounts may also change a nonce. Incoming payments alone do not change it.
+- **Go to block** sets the end of a scan. When the index cannot serve an older range, [dRPC](https://drpc.org/) checks the specified block for native transactions and internal calls, plus up to 100 blocks ending there for token and NFT logs. If a full trace times out, TraceCheck tries individual transactions involving the wallet.
+- **Load more** pages backward from the oldest loaded window or forward when following a recipient. Unchecked blocks between windows can contain activity. Wallet balances and wallet bridge searches remain current when viewing an older block.
+- Paste a Base transaction hash to load the receipt and internal calls directly. The browser requests ERC-20 symbols and decimals at the event block for up to six contract and block pairs per page. Other amounts stay in raw units.
+
+### Bridge coverage
+
+| Provider | Lookup |
+| --- | --- |
+| [Across](https://app.across.to/) | Deposit hash or depositor |
+| [LayerZero Scan](https://layerzeroscan.com/) | Message transaction or sending wallet |
+| [Wormholescan](https://wormholescan.io/) | Indexed operation hash or source wallet |
+| [Axelarscan](https://axelarscan.io/) | Indexed cross-chain message transaction |
+| [LI.FI](https://docs.li.fi/introduction/user-flows-and-examples/status-tracking) | Transaction hash or sending wallet for routes through LI.FI, including the reported bridge tool |
+
+Both networks must be supported. Try this [Wormhole transfer](https://etherscan.io/tx/0x99610b052358ec6d2bd1f5c526c3c3417e7e1786b1c4449eb1c74e28015911fb) or [Axelar message](https://etherscan.io/tx/0xa71f49195107a7d8c145a285de6de44522c45e8f3e32a237258924066cfbd908) on Ethereum, then select the Base leg. A pending link stays disabled until its destination hash is known.
 
 ### Coverage and privacy
 
-The explorer needs no sign-in, wallet connection or personal API key. Enter public identifiers only. Never submit a private key or recovery phrase. A hex private key can look exactly like a transaction hash. Your browser sends identifiers directly to the selected network's Blockscout explorer, [Across](https://app.across.to/) and [LayerZero Scan](https://layerzeroscan.com/). [Routescan](https://routescan.io/) and [PublicNode](https://www.publicnode.com/) provide fallbacks. Providers may log requests, impose limits or change access.
+The explorer needs no sign-in, wallet connection or personal API key. Enter public identifiers only. Never submit a private key or recovery phrase. A hex private key can look exactly like a transaction hash. Your browser sends identifiers directly to the relevant bridge services above and to SQD, [Blast](https://blastapi.io/), dRPC and PublicNode for Base, or Blockscout, [Routescan](https://routescan.io/) and [PublicNode](https://www.publicnode.com/) on other networks. Providers may log requests, impose limits or change access.
 
-Cross-chain links rely on reported Across deposits and LayerZero messages between the four supported networks. Start with the Across deposit hash. A LayerZero message can be found from either indexed leg. Wallet searches check a recent page of source activity. A message can carry data without moving assets. Missing provider results do not establish absence. TraceCheck never joins different chains by matching amounts, symbols or addresses alone.
+A bridge link requires a matching network and transaction hash or source wallet. Several providers may report the same route. Wallet searches check a recent page of source activity. A message can carry data without moving assets. Missing provider results do not establish absence. TraceCheck never joins different chains by matching amounts, symbols or addresses alone.
 
 Within a chain, the explorer compares block numbers, transaction positions, internal call indices or log indices as appropriate. It keeps different contracts and NFT IDs separate. When indexes are unavailable, an RPC fallback may return only the wallet balance or a transaction receipt without internal calls, token metadata or historical activity. Consult coverage notes before interpreting counts. Token names and symbols can be misleading. A potential continuation cannot prove the same funds moved.
 

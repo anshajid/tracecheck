@@ -95,6 +95,24 @@ footer{font-size:11px;justify-content:center;gap:10px;align-items:center}
 @media(prefers-reduced-motion:reduce){.halo .eth,.spinner{animation:none}}
 #chain{color:var(--ink);font:14px var(--mono);padding:0 12px;height:42px;border-radius:8px;background:#1b2021;border:1px solid #343b3e;cursor:pointer}
 #examples{flex-wrap:wrap}
+#providers{font-size:12px;color:#a0aca7;margin:6px auto;text-align:center}
+.loaded #providers{text-align:left}
+#providers summary{cursor:pointer}
+#providers summary:hover{color:var(--lime)}
+#archive .bar,#jump{display:flex;flex-wrap:wrap;gap:8px}
+#archive h2{font:600 15px var(--mono)}
+#jump input{background:#101516;color:var(--ink);font:14px var(--mono);padding:8px 12px;border:1px solid #384343;border-radius:8px;width:145px}
+#jump button{font-size:13px}
+#ranges{padding:0 22px 17px;color:#a9b5b0;font-size:13px}
+#ranges p{padding:0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0}
+#ranges code{margin:0 0 0 auto;background:transparent;padding:2px;font:12px var(--mono);color:var(--ink)}
+#ranges b{color:var(--lime);font:12px var(--mono);min-width:45px}
+#ranges small{text-transform:none;letter-spacing:0;font:12px "Segoe UI",sans-serif;display:block;margin-top:12px;color:#98a29e}
+@media(max-width:600px){
+#ranges{padding:0 14px 14px}#ranges p{gap:4px;margin-bottom:10px}
+#ranges code{width:100%;padding-left:49px}
+#jump button,#jump input{flex:1 1 40%;min-width:0;font-size:12px;padding:7px}
+}
 #home h1{font-size:clamp(23px,4.5vw,55px)}
 #kinds{padding:14px 20px;border:0;border-bottom:1px solid var(--line);border-radius:0;flex-wrap:wrap;gap:5px}
 #kinds button{padding:8px 12px;font:13px var(--mono)}

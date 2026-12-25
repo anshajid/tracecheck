@@ -3,10 +3,28 @@ const Chain = (() => {
   "use strict";
   const networks = {
     1: {name:"Ethereum", scout:"eth.blockscout.com", rpc:"ethereum", scan:"etherscan.io", eid:30101},
-    8453: {name:"Base", scout:"base.blockscout.com", rpc:"base", scan:"basescan.org", eid:30184},
+    8453: {name:"Base", rpc:"base", scan:"basescan.org", eid:30184},
     42161: {name:"Arbitrum", scout:"arbitrum.blockscout.com", rpc:"arbitrum-one", scan:"arbiscan.io", eid:30110},
-    10: {name:"Optimism", scout:"explorer.optimism.io", rpc:"optimism", scan:"optimistic.etherscan.io", eid:30111}
+    10: {name:"Optimism", scout:"explorer.optimism.io", rpc:"optimism", scan:"optimistic.etherscan.io", eid:30111},
+    130: {name:"Unichain", scout:"unichain.blockscout.com", rpc:"unichain", scan:"uniscan.xyz", eid:30320},
+    1868: {name:"Soneium", scout:"soneium.blockscout.com", rpc:"soneium", scan:"soneium.blockscout.com", eid:30340},
+    57073: {name:"Ink", scout:"explorer.inkonchain.com", rpc:"ink", scan:"explorer.inkonchain.com", eid:30339},
+    137: {name:"Polygon", scout:"polygon.blockscout.com", rpc:"polygon-bor", scan:"polygonscan.com", eid:30109, native:"POL"},
+    42220: {name:"Celo", scout:"celo.blockscout.com", rpc:"celo", scan:"celoscan.io", eid:30125, native:"CELO"}
   };
+  const base = () => typeof module !== "undefined" ? require("./base.js") : BaseHistory;
+  const native = id => networks[id]?.native || "ETH";
+  const isNative = e => e.contract === "eth" || e.contract === "native";
+  const isCall = e => e.standard.startsWith("Internal ");
+  function onChain(e,id) {
+    e.chainId = id;
+    if (isNative(e) && native(id) !== "ETH") {
+      e.contract = "native";
+      e.symbol = native(id);
+      e.standard = (isCall(e) ? "Internal " : "") + e.symbol;
+    }
+    return e;
+  }
   const scout = id => "https://" + networks[id].scout + "/api/v2";
   const SINGLE = "0xc3d58168c5ae7397731d063d5bbf3d657854427343f4c083240f7aacaa2d0f62";
   const BATCH = "0x4a39dc06d4c0dbc64b70af90fd698a233a518aa5d07e595d983b8c0526c8f7fb";
@@ -80,10 +98,18 @@ const Chain = (() => {
     if (!eligible(a) || !eligible(b) || b.from !== a.to || assetKey(a) !== assetKey(b) || a.chainId !== b.chainId) return false;
     if (a.block !== b.block) return b.block > a.block;
     if (a.blockHash && b.blockHash && a.blockHash !== b.blockHash) return false;
-    if (a.contract === "eth") {
-      const position = e => e.standard === "Internal ETH" ? e.txIndex : e.index;
-      const step = e => e.standard === "Internal ETH" ? e.index : 0;
-      if (a.tx === b.tx) return step(b) > step(a);
+    if (isNative(a)) {
+      const position = e => isCall(e) ? e.txIndex : e.index;
+      const step = e => isCall(e) ? e.index : 0;
+      if (a.tx === b.tx) {
+        if (a.tracePath && b.tracePath) {
+          for (let i=0;i<Math.min(a.tracePath.length,b.tracePath.length);i++) {
+            if (a.tracePath[i] !== b.tracePath[i]) return b.tracePath[i] > a.tracePath[i];
+          }
+          return b.tracePath.length > a.tracePath.length;
+        }
+        return step(b) > step(a);
+      }
       return position(a) != null && position(b) != null && position(b) > position(a);
     }
     return a.index !== null && b.index !== null && b.index > a.index;
@@ -92,14 +118,14 @@ const Chain = (() => {
     const seen = new Set();
     return rows.filter(e => {
       // Some indexers omit the log index. Preserve indistinguishable records.
-      if (e.contract !== "eth" && e.index === null) return true;
-      const key = [e.chainId, e.tx, e.standard, assetKey(e), e.index, e.batchIndex].join(":");
+      if (!isNative(e) && e.index === null) return true;
+      const key = [e.chainId, e.tx, e.standard, assetKey(e), e.tracePath?.join(".") ?? e.index, e.batchIndex].join(":");
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });
   }
-  async function request(url, signal, body, timeout=12000) {
+  async function request(url, signal, body, timeout=12000, stream=false) {
     const controller = new AbortController();
     const abort = () => controller.abort();
     if (signal.aborted) throw new Error("Cancelled");
@@ -111,14 +137,30 @@ const Chain = (() => {
         ...(body ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)} : {})});
       if (!response.ok) throw Object.assign(new Error("HTTP " + response.status),{status:response.status});
       if (Number(response.headers.get("content-length")) > 8000000) throw new Error("Oversized response");
+      if (stream) {
+        const reader = response.body.getReader(), decoder = new TextDecoder();
+        let length = 0, text = "";
+        while (true) {
+          const {done,value} = await reader.read();
+          if (done) break;
+          length += value.length;
+          if (length > 8000000) {
+            await reader.cancel();
+            throw new Error("Narrow the block range.");
+          }
+          text += decoder.decode(value,{stream:true});
+        }
+        return (text + decoder.decode()).trim().split(/\r?\n/).map(s=>JSON.parse(s));
+      }
       return await response.json();
     } finally {
       clearTimeout(timer);
       signal.removeEventListener("abort", abort);
     }
   }
-  async function rpc(method, key, signal, id=1) {
+  async function rpc(method, key, signal, id=1, publicNode=false) {
     const url = "https://" + networks[id].rpc + "-rpc.publicnode.com";
+    if (id===8453 && !publicNode) return base().rpc(method,[key],signal);
     const r = await request(url, signal, {id:1,jsonrpc:"2.0",method,params:[key]});
     if (r.error || r.id !== 1 || !Object.hasOwn(r,"result")) throw new Error("RPC unavailable");
     return r.result;
@@ -157,8 +199,14 @@ const Chain = (() => {
     return Array.from({length},(_,i) => item(word(3+i),word(4+length+i),i));
   }
   async function rpcTransaction(key, signal, id) {
-    const [tx, receipt] = await Promise.all([rpc("eth_getTransactionByHash",key,signal,id),
-      rpc("eth_getTransactionReceipt",key,signal,id)]);
+    let source = id===8453 ? "dRPC" : "PublicNode";
+    const read=publicNode=>Promise.all([rpc("eth_getTransactionByHash",key,signal,id,publicNode),
+      rpc("eth_getTransactionReceipt",key,signal,id,publicNode)]);
+    const [tx,receipt]=await read(false).catch(err=>{
+      if (id!==8453 || signal.aborted) throw err;
+      source="PublicNode";
+      return read(true);
+    });
     if (!tx) throw new Error("Transaction not found on the selected network. Check the hash or retry after it is indexed.");
     if (hash(tx.hash) !== key || !addr(tx.from)) throw new Error("Unmatched transaction");
     if (receipt && (hash(receipt.transactionHash) !== key || hash(receipt.blockHash) !== hash(tx.blockHash)
@@ -170,7 +218,7 @@ const Chain = (() => {
       block_number:tx.blockNumber == null ? null : Number(tx.blockNumber), value:BigInt(tx.value).toString(),
       status:receipt?.status === "0x1" ? "ok" : receipt?.status === "0x0" ? "error" : null},false);
     if (!main) throw new Error("Missing transaction fields");
-    const notes = ["PublicNode fallback · Token metadata unavailable. Amounts are raw units."];
+    const notes = [];
     if (!receipt) notes.push("No receipt available yet.");
     const rows = [main];
     if (main.status === "Success") {
@@ -179,9 +227,10 @@ const Chain = (() => {
         catch { if (!notes.includes("Skipped malformed transfer logs.")) notes.push("Skipped malformed transfer logs."); }
       }
     }
+    if (id!==8453 && rows.length>1) notes.push("Token metadata unavailable. Fungible token amounts are raw units.");
     const fee = receipt?.effectiveGasPrice && receipt.gasUsed
-      ? (BigInt(receipt.effectiveGasPrice)*BigInt(receipt.gasUsed)).toString() : null;
-    return {key,kind:"transaction",rows,notes,fee,source:["PublicNode"],more:[]};
+      ? (BigInt(receipt.effectiveGasPrice)*BigInt(receipt.gasUsed)+BigInt(receipt.l1Fee || 0)).toString() : null;
+    return {key,kind:"transaction",rows,notes,fee,source:[source],more:[]};
   }
   function cursorParams(params) {
     const out = {};
@@ -229,18 +278,19 @@ const Chain = (() => {
       const e = item && (calls ? internal(item) : collectibles ? nft(item) : transfer(item, token, source === "Routescan"));
       if (!e || (instance ? assetKey(e) !== assetKey(instance) :
          isTx ? e.tx !== key : (e.from !== key && e.to !== key))) { skipped++; continue; }
-      e.chainId = id;
+      onChain(e,id);
       if (!follow || later(follow, e)) rows.push(e);
     }
     return {rows,source,next,skipped};
   }
   async function loadPages(key,specs,signal,id=1) {
+    if (id===8453) return base().page(key,specs[0],signal);
     const settled = await Promise.allSettled(specs.map(s => page(key,s,signal,id)));
     const data = {rows:[], more:[], notes:[], source:[], retry:[]};
     settled.forEach((item,i) => {
       if (item.status === "rejected") {
         const spec = specs[i];
-        const label = spec.calls ? "Internal ETH" : spec.collectibles ? "NFT" : spec.token ? "ERC-20" : "ETH";
+        const label = spec.calls ? "Internal "+native(id) : spec.collectibles ? "NFT" : spec.token ? "ERC-20" : native(id);
         data.notes.push(label + " history unavailable. Retry to check for missing records.");
         data.retry.push(spec);
         return;
@@ -256,12 +306,16 @@ const Chain = (() => {
     return data;
   }
   function feeds(follow) {
-    const types = follow ? follow.contract === "eth" ? [{token:false},{calls:true}]
+    const types = follow ? isNative(follow) ? [{token:false},{calls:true}]
         : [{token:true,collectibles:follow.tokenId !== undefined}]
         : [{token:false},{token:true},{token:true,collectibles:true},{calls:true}];
     return types.map(s => ({...s,follow}));
   }
   async function txLookup(key,signal,id) {
+    if (id===8453) {
+      const data = await rpcTransaction(key,signal,id);
+      return base().enrich(data,signal);
+    }
     let data, detail;
     try {
       detail = await request(scout(id) + "/transactions/" + key,signal);
@@ -301,12 +355,13 @@ const Chain = (() => {
     }
     return data;
   }
-  async function lookup(key, signal, id=1) {
+  async function lookup(key, signal, id=1, archive={}) {
     if (!Object.hasOwn(networks,id)) throw new Error("Choose a supported network");
     let data;
     if (hash(key)) data = await txLookup(key,signal,id);
     else {
       if (!addr(key)) throw new Error("Invalid address");
+      if (id===8453) return base().wallet(key,archive,signal);
       const [summary, pages] = await Promise.all([
         request(scout(id) + "/addresses/" + key,signal).catch(() => null),
         loadPages(key,feeds(),signal,id)]);
@@ -324,10 +379,10 @@ const Chain = (() => {
       data = {...pages,key,kind:"address",balance};
     }
     data.chainId = id;
-    for (const row of data.rows) row.chainId = id;
+    for (const row of data.rows) onChain(row,id);
     return data;
   }
   return {identify,addr,hash,decimal,transfer,decodeLogs,eligible,later,unique,lookup,loadPages,ZERO,
-    networks,internal,nft,assetKey,feeds,request};
+    networks,internal,nft,assetKey,feeds,request,native,isNative,isCall,TRANSFER,SINGLE,BATCH};
 })();
 if (typeof module !== "undefined") module.exports = Chain;

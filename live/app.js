@@ -9,7 +9,7 @@
   const stamp = ms => ms && Number.isFinite(new Date(ms).getTime()) ? new Date(ms).toISOString().replace("T"," ").slice(0,19) + " UTC" : "Time unavailable";
   const net = id => Chain.networks[id].name;
   const numberTag = e => e.tokenId === undefined ? "" : " #" + e.tokenId;
-  const asset = e => e.contract === "eth" ? "ETH" : e.symbol + numberTag(e) + " · " + short(e.contract);
+  const asset = e => Chain.isNative(e) ? e.symbol : e.symbol + numberTag(e) + " · " + short(e.contract);
   const amount = e => Chain.decimal(e.value,e.decimals) + (e.decimals === null ? " raw " : " ") + e.symbol + numberTag(e);
   const typeOf = e => e.tokenId !== undefined ? "NFTs" : e.standard;
   let kind = "All";
@@ -53,12 +53,13 @@
     const box = $("record");
     box.replaceChildren();
     const fields = [["Network",net(e.chainId)],["Type",e.standard],["Status",e.status],["Amount",amount(e)],["Raw units",e.value],["Asset",asset(e)],
-      ["Contract",e.contract === "eth" ? "Native ETH" : e.contract],
+      ["Contract",Chain.isNative(e) ? "Native "+e.symbol : e.contract],
       ["From",e.from],["To",e.to || "Contract creation"],["Transaction",e.tx],
       ["Block",e.block ?? "Pending"],["Block hash",e.blockHash || "Unavailable"],
-      [e.standard === "Internal ETH" ? "Call index" : e.contract === "eth" ? "Transaction index" : "Log index",e.index ?? "Unknown"],["Time",stamp(e.timestamp)]];
+      [Chain.isCall(e) ? "Call index" : Chain.isNative(e) ? "Transaction index" : "Log index",e.index ?? "Unknown"],["Time",stamp(e.timestamp)]];
+    if (e.tracePath) fields[fields.findIndex(([key])=>key==="Call index")]=["Trace path",e.tracePath.join(".")];
     if (e.tokenId !== undefined) fields.splice(2,0,["Token ID",e.tokenId]);
-    if (e.standard === "Internal ETH") fields.splice(2,0,["Call type",e.method],["Transaction index",e.txIndex ?? "Unknown"]);
+    if (Chain.isCall(e)) fields.splice(2,0,["Call type",e.method],["Transaction index",e.txIndex ?? "Unknown"]);
     for (const [name,value] of fields) {
       const entry = el("div",undefined,"field");
       entry.append(el("small",name),el("code",value));
@@ -88,7 +89,7 @@
       diagram.append(el("p","No matching records in the loaded data.","no-match"));
       return;
     }
-    const isToken = e.contract !== "eth";
+    const isToken = !Chain.isNative(e);
     const positive = Chain.eligible(e);
     const isZero = e.value === "0";
     const action = ["Failed","Pending","Unknown"].includes(e.status) ? e.status :
@@ -109,14 +110,14 @@
     details.append(text,actionsFor(e));
   }
   function stats() {
-    const data = state;
+    const data = state, unit=Chain.native(data.chainId);
     const metric = (label,value,note) => {
       const box = el("div",undefined,"metric");
       box.append(el("span",label),el("strong",value),el("small",note));
       return box;
     };
     const tokens = data.rows.filter(e => e.standard === "ERC-20");
-    const calls = data.rows.filter(e => e.standard === "Internal ETH").length;
+    const calls = data.rows.filter(e => Chain.isCall(e)).length;
     const nfts = data.rows.filter(e => e.tokenId !== undefined).length;
     if (data.kind==="nft") {
       $("stats").replaceChildren(metric("Collection",data.nft.symbol,short(data.key)),
@@ -128,12 +129,12 @@
     const values = data.kind === "transaction" ? [
       metric("Status",data.rows[0].status,data.rows[0].method),
       metric("Block",number(data.rows[0].block),stamp(data.rows[0].timestamp)),
-      metric("Network fee",data.fee ? compact(Chain.decimal(data.fee,18)) : "—","ETH"),
-      metric("Internal ETH",calls,nfts + " NFTs · " + tokens.length + " ERC-20")
+      metric("Network fee",data.fee ? compact(Chain.decimal(data.fee,18)) : "—",unit),
+      metric("Internal "+unit,calls,nfts + " NFTs · " + tokens.length + " ERC-20")
     ] : [
-      metric(data.kind==="follow" ? "Prior block" : "ETH balance",data.kind==="follow" ? number(data.path.at(-1).block) :
+      metric(data.kind==="follow" ? "Prior block" : unit+" balance",data.kind==="follow" ? number(data.path.at(-1).block) :
         data.balance == null ? "—" : compact(Chain.decimal(data.balance,18)),data.kind==="follow" ? "Earlier records excluded" : "Provider snapshot"),
-      metric("Internal ETH",calls,data.rows.filter(e=>e.standard==="ETH").length+" top-level transactions"),
+      metric("Internal "+unit,calls,data.rows.filter(e=>e.standard===unit).length+" top-level transactions"),
       metric("NFT transfers",nfts,tokens.length + " ERC-20 events"),
       metric("Counterparties",new Set(data.rows.map(e=>e.from === data.key ? e.to : e.from).filter(Boolean)).size,"Across loaded records")
     ];
@@ -141,7 +142,7 @@
   }
   function direction(e) {
     if (state.kind==="nft") return e.from===Chain.ZERO ? "MINT" : e.to===Chain.ZERO ? "BURN" : "NFT";
-    if (state.kind === "transaction") return e.standard === "Internal ETH" ? "CALL" : e.tokenId !== undefined ? "NFT" : e.contract === "eth" ? "TX" : "LOG";
+    if (state.kind === "transaction") return Chain.isCall(e) ? "CALL" : e.tokenId !== undefined ? "NFT" : Chain.isNative(e) ? "TX" : "LOG";
     return e.from === e.to ? "SELF" : e.from === state.key ? "OUT" : "IN";
   }
   function renderRows(reset = false) {
@@ -179,7 +180,7 @@
       pair.append(el("b",short(e.from)+" → "+short(e.to)),el("span",stamp(e.timestamp)));
       const value = el("div",undefined,"amount");
       value.append(el("b",compact(Chain.decimal(e.value,e.decimals)) + (e.decimals === null ? " raw" : "") + " " + e.symbol + numberTag(e)),
-        el("span",e.contract==="eth" ? (e.standard==="Internal ETH" ? "Internal ETH" : e.status)+" · "+e.method : e.standard+" · "+short(e.contract)));
+        el("span",Chain.isNative(e) ? (Chain.isCall(e) ? e.standard : e.status)+" · "+e.method : e.standard+" · "+short(e.contract)));
       row.title = amount(e);
       row.append(tag,tx,pair,value,el("span","›","chev"));
       list.append(row);
@@ -196,7 +197,7 @@
     for (const link of links) {
       const row = el("div",undefined,"cross-row");
       const meta = el("div",undefined,"cross-meta");
-      meta.append(el("strong",link.protocol + (link.protocol === "LayerZero" ? " message" : " deposit")),
+      meta.append(el("strong",link.protocol + (link.tool ? " · "+link.tool : link.protocol==="Across" ? " deposit" : link.protocol==="LI.FI" ? " route" : " message")),
         el("span",link.status,"bridge-status"));
       const legs = el("div",undefined,"legs");
       for (const [network,tx] of [[link.from,link.origin],[link.to,link.destination]]) {
@@ -210,24 +211,23 @@
         legs.append(leg);
       }
       row.append(meta,legs);
-      if (link.reference) {
-        const evidence = el("details");
-        evidence.append(el("summary","Inspect link"),el("pre",JSON.stringify(link,null,2)));
-        row.append(evidence);
-      }
+      const evidence = el("details");
+      evidence.append(el("summary","Inspect link"),el("pre",JSON.stringify(link,null,2)));
+      row.append(evidence);
       rows.append(row);
     }
     $("cross-note").textContent = [
       links.length ? "Select a linked transaction to trace it on its network." : "No supported link returned for this lookup.",
       limited ? "Only a recent page of bridge activity is shown." : "",
       unavailable.length ? "Unavailable: " + unavailable.join(", ") + "." : "",
-      "Across deposits and LayerZero messages only. A message alone does not prove asset movement."
+      "A message alone does not prove asset movement. Multiple sources can report the same route."
     ].filter(Boolean).join(" ");
   }
   function renderKinds() {
     const box = $("kinds");
     box.replaceChildren();
-    for (const label of ["All","ETH","Internal ETH","ERC-20","NFTs"]) {
+    const unit=Chain.native(state.chainId);
+    for (const label of ["All",unit,"Internal "+unit,"ERC-20","NFTs"]) {
       const n = state.rows.filter(e=>label==="All" || typeOf(e)===label).length;
       const btn = button(label+"  "+n,()=>{
         kind=label;
@@ -261,6 +261,19 @@
     $("active-net").textContent = net(state.chainId);
     $("external").textContent = net(state.chainId) + " explorer ↗";
     renderBridges();
+    $("archive").hidden=!state.coverage;
+    if (state.coverage) {
+      const wallet=state.kind==="address";
+      $("jump").hidden=!wallet;
+      const end=Math.max(...state.coverage.map(r=>r.end));
+      $("end-block").value=end;
+      $("earlier").disabled=previousEnd()<0;
+      $("ranges").replaceChildren(...state.coverage.map(r=>{
+        const line=el("p");
+        line.append(el("b",r.source),el("span",r.scope),el("code","#"+number(r.start)+(r.start===r.end?"":" – #"+number(r.end))));
+        return line;
+      }),el("small","Only the blocks listed above were checked. Gaps may contain activity."+(wallet?" Balance and bridge results are current.":"")));
+    }
     $("subject").textContent = state.key;
     $("external").href = explorer(state.key);
     $("source").textContent = state.source.join(" + ") + " / " + net(state.chainId) + " / " + stamp(state.time);
@@ -324,7 +337,18 @@
       if (controller === request) cancel();
     }
   }
-  function search(input,id=state?.chainId ?? 1,via=null,preferred=null) {
+  function previousEnd() {
+    const outgoing=state.rows.filter(e=>e.standard==="ETH" && e.from===state.key).map(e=>e.block);
+    const native=state.coverage.filter(r=>r.scope.includes("transactions")).map(r=>r.start);
+    return Math.min(...(outgoing.length ? outgoing : native.length ? native : state.coverage.map(r=>r.start)))-1;
+  }
+  $("jump").onsubmit=e=>{
+    e.preventDefault();
+    search(state.key,8453,null,null,{end:Number($("end-block").value)});
+  };
+  $("earlier").onclick=()=>search(state.key,8453,null,null,{end:previousEnd(),previous:true});
+  $("latest").onclick=()=>search(state.key,8453);
+  function search(input,id=state?.chainId ?? 1,via=null,preferred=null,archive={}) {
     const key = Chain.identify(input);
     if (!key) {
       cancel();
@@ -335,7 +359,7 @@
     $("key").value = key;
     $("chain").value=id;
     return run(async signal => {
-      const [data,bridges] = await Promise.all([Chain.lookup(key,signal,id),Bridges.lookup(key,id,signal)]);
+      const [data,bridges] = await Promise.all([Chain.lookup(key,signal,id,archive),Bridges.lookup(key,id,signal)]);
       if (via && !bridges.links.some(b=>b.protocol===via.protocol && b.origin===via.origin && b.destination===via.destination)) {
         bridges.links.unshift(via);
       }
@@ -368,10 +392,11 @@
       throw new Error("Block mismatch. Refresh the original transaction.");
     }
     if (tx) p.rows.forEach(e=>e.timestamp = tx.timestamp);
-    return {...state,rows:state.rows.concat(p.rows),notes:state.notes.concat(p.notes),
+    return {...state,coverage:state.coverage?.concat(p.coverage || []),rows:state.rows.concat(p.rows),notes:state.notes.concat(p.notes),
       more:p.more.concat(p.retry),source:[...new Set(state.source.concat(p.source))]};
   },true);
   $("lookup").onsubmit = e => { e.preventDefault(); search($("key").value,Number($("chain").value)); };
+  $("base-example").onclick = () => search(wallet,8453);
   $("wallet-example").onclick = () => search(wallet,1);
   $("tx-example").onclick = () => search(swap,1);
   $("internal-example").onclick = () => search("0xcda80ab153416cfcc2e4dc716f6e602a1d0e8a7de1e1880ad2a269315ec1a88c",1,null,"Internal ETH");
@@ -389,8 +414,8 @@
   $("save").onclick = () => {
     const {key,kind,time,source,notes,rows,balance,fee,path,more} = state;
     const data = {format:"tracecheck-live/2",chainId:state.chainId,bridges:state.bridges,tokenId:state.nft?.tokenId,assurance:"provider-asserted",key,kind,
-      observedAt:new Date(time).toISOString(),source,notes,moreAvailable:!!more.length,
-      scope:"Loaded transactions, internal ETH, ERC-20, ERC-721, ERC-1155 and indexed bridge records. Unverified snapshot.",balance,fee,path,rows};
+      coverage:state.coverage,observedAt:new Date(time).toISOString(),source,notes,moreAvailable:!!more.length,
+      scope:"Loaded transactions, internal native transfers, ERC-20, ERC-721, ERC-1155 and indexed bridge records. Unverified snapshot.",balance,fee,path,rows};
     const a = el("a");
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
     a.download = "tracecheck-live-"+key.slice(0,12)+".json";
