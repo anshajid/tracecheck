@@ -13,7 +13,7 @@ dependencies = []
 tracecheck = "tracecheck.cli:main"
 
 [tool.setuptools]
-packages = ["tracecheck"]
+packages = ["tracecheck", "tracecheck.ui"]
 
 [tool.setuptools.package-data]
-tracecheck = ["ui/*.css", "ui/*.js", "ui/*.json"]
+"tracecheck.ui" = ["*.css", "*.js", "*.json"]
