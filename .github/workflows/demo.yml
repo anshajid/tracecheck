@@ -1,4 +1,4 @@
-name: Publish synthetic demo
+name: Publish explorer
 on:
   push:
     branches: [main]
@@ -22,6 +22,11 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m unittest discover -v
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - run: node --test tests/live.test.js
+      - run: node --check live/app.js
       - run: python showcase.py
       - uses: actions/upload-pages-artifact@v4
         with:

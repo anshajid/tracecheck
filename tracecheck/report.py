@@ -125,6 +125,7 @@ def report(result, capture, sha, *, demo_navigation="", packet_download=""):
     source = scope["source"]
     label = FINDINGS[claim["finding"]]
     steps = len(witness)
+    home = "index.html" if demo_navigation else "#overview"
     hop_label = f"{steps} hop" + ("" if steps == 1 else "s") if steps else "No path recorded"
     html = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -132,7 +133,7 @@ def report(result, capture, sha, *, demo_navigation="", packet_download=""):
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark"><title>TraceCheck · {label}</title><style>{css}</style></head>
 <body id="overview"><header><div class="wrap">
- <a class="brand" href="#overview">{LOGO}{title("TraceCheck")}</a>
+ <a class="brand" href="{home}">{LOGO}{title("TraceCheck")}</a>
  <nav><a class="active" href="#overview">Overview</a><a href="#ledger">Evidence</a><a href="#stress">Stress test</a></nav>
  <div class="actions">{demo_navigation or '<span class="offline"><i></i>Offline</span>'}
  <button id="export" class="primary" aria-expanded="false" aria-controls="menu">{icon("export")}Export{icon("down")}</button>

@@ -2,13 +2,26 @@
 
 [![Offline replay](https://github.com/anshajid/tracecheck/actions/workflows/test.yml/badge.svg)](https://github.com/anshajid/tracecheck/actions/workflows/test.yml)
 
-[**Open the interactive demo ↗**](https://anshajid.github.io/tracecheck/) · [Backup route](https://anshajid.github.io/tracecheck/alternate.html) · [Missing receipt](https://anshajid.github.io/tracecheck/missing.html) · [Empty logs](https://anshajid.github.io/tracecheck/empty.html)
+[**Trace an Ethereum address or transaction ↗**](https://anshajid.github.io/tracecheck/) · [Offline demo](https://anshajid.github.io/tracecheck/route.html) · [Backup route](https://anshajid.github.io/tracecheck/alternate.html) · [Missing receipt](https://anshajid.github.io/tracecheck/missing.html) · [Empty logs](https://anshajid.github.io/tracecheck/empty.html)
 
-TraceCheck packages an Ethereum transfer query and its evidence into one file. A second reviewer can recompute the result offline, follow every hop to its receipt and test what happens when a record goes missing.
+Explore Ethereum mainnet activity in your browser or use the Python CLI to build and independently replay evidence packets.
 
-[![TraceCheck transfer map, receipt coverage and searchable event ledger](examples/review.png)](https://anshajid.github.io/tracecheck/)
+[![TraceCheck live Ethereum search](examples/live.png)](https://anshajid.github.io/tracecheck/)
+
+## Trace live activity
+
+1. Paste a public Ethereum address (0x + 40 hex characters) or a public transaction hash (0x + 64 hex characters). You can also try the **Wallet** and **Token swap** examples. Both fetch real data.
+2. Select **Trace**. Filter the ledger by asset, direction or text. Choose any record to map the sender and recipient, then select **Inspect** for full identifiers and exact units.
+3. Select **Follow recipient** to find later positive transfers sent by that recipient in the same asset. Use **Load more** for older pages or **Back** to explore another branch. Select either address on the map to start a fresh address lookup.
+4. **Export JSON** saves all loaded records, the selected path, provider names and coverage notes. The live snapshot is separate from a verifiable CLI packet.
+
+The explorer needs no sign-in, wallet connection or personal API key. Enter public identifiers only. Never submit a private key or recovery phrase. A hex private key can look exactly like a transaction hash. Your browser sends lookups directly to [Blockscout](https://eth.blockscout.com/), with [Routescan](https://routescan.io/) for address history and [PublicNode](https://ethereum.publicnode.com/) for transaction fallbacks. No search is saved by TraceCheck after a reload. Providers may log requests, impose limits or change access.
+
+The live view covers top-level ETH transactions and indexed ERC-20 events. Internal ETH transfers, NFTs, swaps across different contracts and cross-chain routes are outside path tracing. The explorer compares block numbers and, within a block, transaction or log indices. Missing indices prevent same-block chaining. A potential continuation cannot prove the same funds moved. Coverage depends on the loaded pages and the providers. Token symbols and decimals come from third parties. Check the contract address before interpreting an amount.
 
 ## Try the evidence review
+
+[![TraceCheck transfer map, receipt coverage and searchable event ledger](examples/review.png)](https://anshajid.github.io/tracecheck/route.html)
 
 1. Press **Replay** to follow the path. Select an event on the map to inspect its raw log. Select an address to copy it.
 2. Press **/** to search for an address, transaction hash, amount or event. **Excluded** shows transfers outside the traversal rules.
@@ -62,7 +75,7 @@ python -m tracecheck stress alternate.tcb
 
 ## Review your own records
 
-Start with the [capture](examples/capture.json) and [query](examples/query.json). Version 0.2 imports a local JSON snapshot of block and receipt results. It has no live collector. Mark external records `provider-asserted` and review the entire input before sharing. Each packet embeds the original capture bytes, including extra fields.
+Start with the [capture](examples/capture.json) and [query](examples/query.json). The offline CLI requires a local snapshot of block and receipt results. A live browser export lacks complete block membership and cannot replace this input. Mark external records `provider-asserted` and review the entire input before sharing. Each packet embeds the original capture bytes, including extra fields.
 
 ```sh
 python -m tracecheck validate examples/capture.json
@@ -86,12 +99,13 @@ A sequence cannot establish who owns an address, whether the same funds moved, o
 
 ```sh
 python -m unittest discover -v
+node --test tests/live.test.js
 ```
 
 The [fault corpus](tests/test_faults.py) covers 37 named mutations. The [graph tests](tests/test_graph.py) compare the search with exhaustive enumeration on 200 seeded graphs. [Replay tests](tests/test_packet.py) exercise changed records, conflicting block histories, offline verification and HTML escaping.
 
 Optional installation in a virtual environment with `python -m pip install .` adds the `tracecheck` command. Building the package requires setuptools. No third-party runtime packages are needed.
 
-Run `python showcase.py` to generate the demo in a fresh `out/showcase` folder. The public deployment contains only the generated demo pages and packets. Fixed heading graphics use [Disket Mono by Mariano Diez](https://rostype.com/disket/). The font files remain separate from this repository.
+Run `python showcase.py` to generate the explorer and demos in a fresh `out/showcase` folder. Serve it locally with `python -m http.server 8000 --bind 127.0.0.1 --directory out/showcase` and open [localhost](http://127.0.0.1:8000/). Node 22 or newer runs the mocked provider tests without a network connection. Fixed heading graphics use [Disket Mono by Mariano Diez](https://rostype.com/disket/). The font files remain separate from this repository.
 
-All examples use invented records. This project is independent of Ethereum service providers and investigative platforms.
+The four offline packet examples use invented records. The live examples query public mainnet identifiers. This project is independent of Ethereum service providers and investigative platforms.

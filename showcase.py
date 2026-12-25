@@ -1,13 +1,14 @@
-"""Build a synthetic-only, static GitHub Pages demo in a fresh directory."""
+"""Build the live explorer and isolated synthetic examples."""
 from pathlib import Path
 
+from live_page import build_live
 from tracecheck.codec import digest, encode
 from tracecheck.demo import QUERY, sample
 from tracecheck.packet import build, verify
 from tracecheck.report import report
 
 CASES = {
-    "route": ("index.html", "Two hops"),
+    "route": ("route.html", "Two hops"),
     "alternate": ("alternate.html", "Backup route"),
     "missing": ("missing.html", "Missing receipt"),
     "empty": ("empty.html", "Empty logs"),
@@ -16,11 +17,12 @@ CASES = {
 
 def showcase(target):
     target.mkdir(parents=True, exist_ok=False)
+    build_live(target)
     for name, (page, _) in CASES.items():
         packet = build(encode(sample(name)), QUERY)
         options = "".join(f'<option value="{file}" {"selected" if name == key else ""}>{label}</option>'
                           for key, (file, label) in CASES.items())
-        nav = f'<select id="cases" aria-label="Synthetic demo case">{options}</select>'
+        nav = f'<select id="cases" aria-label="Synthetic demo case"><option value="index.html">Live trace</option>{options}</select>'
         link = f'<a href="{name}.tcb" download>Demo packet · TCB</a>'
         html = report(*verify(packet), digest(packet), demo_navigation=nav, packet_download=link)
         (target / page).write_bytes(html)

@@ -81,11 +81,20 @@ class ReviewTests(unittest.TestCase):
         self.assertIn(f"script-src 'sha256-{sha}'", html)
         self.assertNotIn('id="cases"', html)
 
-    def test_showcase_is_only_synthetic(self):
+    def test_live_explorer_is_separate_from_synthetic_packets(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "site"
             showcase(path)
-            self.assertEqual(len(list(path.iterdir())), 8)
+            self.assertEqual(len(list(path.glob("*.tcb"))), 4)
+            self.assertEqual(len(list(path.glob("*.html"))), 5)
             for p in path.glob("*.tcb"):
                 self.assertEqual(verify(p.read_bytes())[0]["scope"]["source"], "synthetic")
-            self.assertIn('id="cases"', (path / "index.html").read_text(encoding="utf8"))
+            home = (path / "index.html").read_text(encoding="utf8")
+            self.assertIn('id="lookup"', home)
+            self.assertIn('src="chain.js"', home)
+            self.assertIn('src="app.js"', home)
+            for case in ("route", "empty", "missing", "alternate"):
+                demo = (path / (case + ".html")).read_text(encoding="utf8")
+                self.assertIn('id="cases"', demo)
+                self.assertNotIn("connect-src", demo)
+                self.assertNotIn("chain.js", demo)
