@@ -2,9 +2,20 @@
 
 [![Offline replay](https://github.com/anshajid/tracecheck/actions/workflows/test.yml/badge.svg)](https://github.com/anshajid/tracecheck/actions/workflows/test.yml)
 
-**Can a second reviewer reproduce an ERC-20 transfer path from the same receipts, offline?**
+[**Open the interactive demo ↗**](https://anshajid.github.io/tracecheck/) · [Backup route](https://anshajid.github.io/tracecheck/alternate.html) · [Missing receipt](https://anshajid.github.io/tracecheck/missing.html) · [Empty logs](https://anshajid.github.io/tracecheck/empty.html)
 
-TraceCheck packages a bounded Ethereum capture, a question and the evidence behind the answer into one file. A reviewer can check the file, recompute the answer and inspect each supporting log without an RPC account or wallet.
+TraceCheck packages an Ethereum transfer query and its evidence into one file. A second reviewer can recompute the result offline, follow every hop to its receipt and test what happens when a record goes missing.
+
+[![TraceCheck transfer map, receipt coverage and searchable event ledger](examples/review.png)](https://anshajid.github.io/tracecheck/)
+
+## Try the evidence review
+
+1. Press **Replay** to follow the path. Select an event on the map to inspect its raw log. Select an address to copy it.
+2. Press **/** to search for an address, transaction hash, amount or event. **Excluded** shows transfers outside the traversal rules.
+3. Open **Stress test** in the backup route case. Removing the direct transfer reveals a two-hop alternative. Try the same test on the original two-hop path and see why the answer becomes inconclusive.
+4. Choose **Export → Demo packet**, then **Verify file**. The browser compares the selected file's fingerprint with the report locally. Full verification runs in the Python CLI.
+
+Each CLI report is a self-contained HTML file. The public demo adds a case switcher and packet downloads. All four public cases are synthetic.
 
 ## Run a review in one minute
 
@@ -19,8 +30,6 @@ python -m tracecheck verify route.tcb --offline --report review.html
 
 Open **review.html**. Follow **E1** and **E3** to the two raw logs. The direct transfer **E2** carries zero units, so it stays in the table and drops out of the path. **E4** ends at the zero address.
 
-![TraceCheck review showing two blocks, four receipts and two linked transfer events](examples/review.png)
-
 ## Why coverage matters
 
 Run the same query against two variations. Both have zero matching paths. Only one has all four receipts.
@@ -28,6 +37,7 @@ Run the same query against two variations. Both have zero matching paths. Only o
 ```sh
 python -m tracecheck demo --scenario missing --out missing.tcb --report review-missing.html
 python -m tracecheck demo --scenario empty --out empty.tcb --report review-empty.html
+python -m tracecheck demo --scenario alternate --out alternate.tcb --report review-alternate.html
 ```
 
 | Synthetic case | Receipts | Finding | What a reviewer can say |
@@ -35,12 +45,24 @@ python -m tracecheck demo --scenario empty --out empty.tcb --report review-empty
 | Two transfers in order | 4 of 4 | `observed` | The logs contain a two-hop sequence. |
 | One request timed out | 3 of 4 | `inconclusive` | The missing receipt could change the answer. |
 | All receipts have empty logs | 4 of 4 | `no-match-in-scope` | No qualifying path appeared within the declared bounds. |
+| Direct transfer with a backup route | 4 of 4 | `observed` | The shortest path takes one hop. A second route survives loss of the direct event. |
 
-All three packets pass replay. **A valid packet can contain incomplete evidence.** The CLI returns JSON and refuses to overwrite files. Choose fresh filenames on repeat runs.
+All four packets pass replay. **A valid packet can contain incomplete evidence.** The CLI returns JSON and refuses to overwrite files. Choose fresh filenames on repeat runs.
+
+## Compare snapshots and test a route
+
+```sh
+python -m tracecheck compare route.tcb missing.tcb
+python -m tracecheck stress alternate.tcb
+```
+
+`compare` verifies both packets and lists gained, lost and changed blocks or events. It requires the same query, chain, interval and contract set. A changed block hash is a discrepancy to investigate. The tool cannot determine which history is canonical.
+
+`stress` removes one supporting receipt per trial, including every log in that receipt. It reruns normalization and search against each temporary snapshot. The original packet stays unchanged.
 
 ## Review your own records
 
-Start with the [capture](examples/capture.json) and [query](examples/query.json). Version 0.1 imports a local JSON snapshot of block and receipt results. It has no live collector. Mark external records `provider-asserted` and review the entire input before sharing. Each packet embeds the original capture bytes, including extra fields.
+Start with the [capture](examples/capture.json) and [query](examples/query.json). Version 0.2 imports a local JSON snapshot of block and receipt results. It has no live collector. Mark external records `provider-asserted` and review the entire input before sharing. Each packet embeds the original capture bytes, including extra fields.
 
 ```sh
 python -m tracecheck validate examples/capture.json
@@ -69,5 +91,7 @@ python -m unittest discover -v
 The [fault corpus](tests/test_faults.py) covers 37 named mutations. The [graph tests](tests/test_graph.py) compare the search with exhaustive enumeration on 200 seeded graphs. [Replay tests](tests/test_packet.py) exercise changed records, conflicting block histories, offline verification and HTML escaping.
 
 Optional installation in a virtual environment with `python -m pip install .` adds the `tracecheck` command. Building the package requires setuptools. No third-party runtime packages are needed.
+
+Run `python showcase.py` to generate the demo in a fresh `out/showcase` folder. The public deployment contains only the generated demo pages and packets. Fixed heading graphics use [Disket Mono by Mariano Diez](https://rostype.com/disket/). The font files remain separate from this repository.
 
 All examples use invented records. This project is independent of Ethereum service providers and investigative platforms.

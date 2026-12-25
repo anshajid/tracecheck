@@ -36,6 +36,10 @@ def sample(scenario="route"):
             receipts[tx] = dict(ref, status="0x1", logs=[log])
     if scenario == "missing":
         receipts[word(3)] = "timeout"
+    elif scenario == "alternate":
+        # Replace the zero-value direct event with a positive one. Omitting
+        # its receipt restores the original two-hop witness through B.
+        receipts[word(2)]["logs"][0]["data"] = word(12)
     elif scenario == "empty":
         for receipt in receipts.values():
             receipt["logs"] = []

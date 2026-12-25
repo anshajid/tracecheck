@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tracecheck"
-version = "0.1.0"
+version = "0.2.0"
 description = "Package and replay bounded ERC-20 transfer evidence offline"
 requires-python = ">=3.11"
 dependencies = []
@@ -14,3 +14,6 @@ tracecheck = "tracecheck.cli:main"
 
 [tool.setuptools]
 packages = ["tracecheck"]
+
+[tool.setuptools.package-data]
+tracecheck = ["ui/*.css", "ui/*.js", "ui/*.json"]

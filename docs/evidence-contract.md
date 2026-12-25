@@ -45,3 +45,11 @@ The edge budget counts eligible traversals, including repeated visits through di
 Exit 0 means the command finished, including partial cases. Inspect `coverage` and `claim.finding` before interpreting an answer. Exit 1 means invalid input, replay failure or an I/O error. Exit 2 means invalid command syntax.
 
 The HTML report includes raw fields from decoded event logs. Both report and packet may contain sensitive data. Keep private work under the ignored `cases/` directory. HTML is a convenience view. Regenerate it from a verified packet using trusted local code.
+
+## Interactive review
+
+Each report embeds a fixed script authorized by its content hash. It uses local browser APIs for inspection, filtering, file hashing, printing and downloads. The file picker reads at most 16 MiB and compares the selected bytes with the report fingerprint. Only the CLI recomputes a packet. Opening a report from an unknown sender is outside the verifier's trust model.
+
+The ledger shows up to 30 rows per page. CSV export includes every matching row across pages, along with scope, coverage, path status and filter metadata. It prefixes raw decimal strings with `raw:` to discourage spreadsheet rounding. The search text itself stays out of the export. The analysis JSON contains all decoded events, query, coverage, claim and packet digest. Neither export replaces the original evidence packet.
+
+The stress test uses a separate in-memory capture per distinct supporting receipt. Every trial begins with the baseline and replaces that receipt with `unavailable`. No derived report changes the v1 packet format or its digests.

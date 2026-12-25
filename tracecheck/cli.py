@@ -8,6 +8,7 @@ from .demo import QUERY, sample
 from .normalize import normalize
 from .packet import build, replay, verify
 from .report import report
+from .review import compare, receipt_trials
 
 
 def parser():
@@ -15,7 +16,7 @@ def parser():
     root.add_argument("--version", action="version", version=__version__)
     commands = root.add_subparsers(dest="command", required=True)
     demo = commands.add_parser("demo", help="build and replay a synthetic example")
-    demo.add_argument("--scenario", choices=["route", "missing", "empty"], default="route")
+    demo.add_argument("--scenario", choices=["route", "missing", "empty", "alternate"], default="route")
     demo.add_argument("--out", required=True, help="new .tcb file")
     demo.add_argument("--report", help="new HTML report")
     for name, purpose in [("validate", "inspect coverage"), ("trace", "run a query"),
@@ -31,10 +32,22 @@ def parser():
     check.add_argument("--offline", action="store_true", help="explicit offline mode (always enabled)")
     check.add_argument("--sha256", help="compare with an independently supplied packet hash")
     check.add_argument("--report", help="new HTML report")
+    diff = commands.add_parser("compare", help="verify and compare two snapshots of the same query")
+    diff.add_argument("before")
+    diff.add_argument("after")
+    stress = commands.add_parser("stress", help="test the path without each supporting receipt")
+    stress.add_argument("packet")
     return root
 
 
 def run(args):
+    if args.command == "compare":
+        return compare(read(args.before, PACKET_LIMIT), read(args.after, PACKET_LIMIT))
+    if args.command == "stress":
+        packet = read(args.packet, PACKET_LIMIT)
+        result, capture = verify(packet)
+        return {"packet_sha256": digest(packet), "baseline": result["claim"],
+                "trials": receipt_trials(result, capture)}
     if args.command == "verify":
         packet = read(args.packet, PACKET_LIMIT)
     elif args.command == "demo":
