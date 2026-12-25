@@ -25,7 +25,9 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: "22"
-      - run: node --test tests/live.test.js
+      - run: node --test tests/live.test.js tests/history.test.js
+      - run: node --check live/scan.js
+      - run: node --check archive-server.mjs
       - run: node --check live/app.js
       - run: node --check live/bridges.js
       - run: python showcase.py

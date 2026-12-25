@@ -100,7 +100,7 @@ const Chain = (() => {
     if (a.blockHash && b.blockHash && a.blockHash !== b.blockHash) return false;
     if (isNative(a)) {
       const position = e => isCall(e) ? e.txIndex : e.index;
-      const step = e => isCall(e) ? e.index : 0;
+      const step = e => isCall(e) ? (e.index ?? 1) : 0;
       if (a.tx === b.tx) {
         if (a.tracePath && b.tracePath) {
           for (let i=0;i<Math.min(a.tracePath.length,b.tracePath.length);i++) {
@@ -135,7 +135,11 @@ const Chain = (() => {
       const response = await fetch(url, {signal:controller.signal, credentials:"omit",
         referrerPolicy:"no-referrer", redirect:"error", cache:"no-store",
         ...(body ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)} : {})});
-      if (!response.ok) throw Object.assign(new Error("HTTP " + response.status),{status:response.status});
+      if (!response.ok) {
+        const retry=response.headers.get("retry-after");
+        const retryMs=/^\d+$/.test(retry) ? Number(retry)*1000 : Date.parse(retry)-Date.now();
+        throw Object.assign(new Error("HTTP "+response.status),{status:response.status,retryMs:Math.max(0,retryMs||0)});
+      }
       if (Number(response.headers.get("content-length")) > 8000000) throw new Error("Oversized response");
       if (stream) {
         const reader = response.body.getReader(), decoder = new TextDecoder();
@@ -256,9 +260,12 @@ const Chain = (() => {
       if (!Array.isArray(data.items) || data.items.length > 200 || data.meta?.status === 0) throw new Error("Missing items");
       items = data.items;
       const nextCursor = cursorParams(data.next_page_params);
+      if (spec.strict && (!Object.hasOwn(data,"next_page_params") || (data.next_page_params!==null && !nextCursor))) {
+        throw new Error("Missing page cursor. Retry this feed.");
+      }
       if (nextCursor) next = {...spec,cursor:nextCursor};
     } catch (error) {
-      if (isTx || calls || collectibles || cursor || signal.aborted) throw error;
+      if (spec.strict || isTx || calls || collectibles || cursor || signal.aborted) throw error;
       const n = spec.routePage || 1;
       const p = new URLSearchParams({module:"account",action:token ? "tokentx" : "txlist",
         address:key,sort:"desc",page:n,offset:50,
@@ -383,6 +390,6 @@ const Chain = (() => {
     return data;
   }
   return {identify,addr,hash,decimal,transfer,decodeLogs,eligible,later,unique,lookup,loadPages,ZERO,
-    networks,internal,nft,assetKey,feeds,request,native,isNative,isCall,TRANSFER,SINGLE,BATCH};
+    page,onChain,networks,internal,nft,assetKey,feeds,request,native,isNative,isCall,TRANSFER,SINGLE,BATCH};
 })();
 if (typeof module !== "undefined") module.exports = Chain;

@@ -95,6 +95,41 @@ footer{font-size:11px;justify-content:center;gap:10px;align-items:center}
 @media(prefers-reduced-motion:reduce){.halo .eth,.spinner{animation:none}}
 #chain{color:var(--ink);font:14px var(--mono);padding:0 12px;height:42px;border-radius:8px;background:#1b2021;border:1px solid #343b3e;cursor:pointer}
 #examples{flex-wrap:wrap}
+#modes,.checkpoint,#base-access,.scan-summary{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#modes{justify-content:center;margin-bottom:13px;gap:5px}
+#modes button{display:flex;align-items:center;gap:7px;background:transparent;border:1px solid transparent;border-radius:8px;padding:7px 12px;color:#a8b3ae;font:500 13px "Segoe UI",sans-serif}
+#modes button[aria-pressed=true]{background:#1e2919;color:var(--lime);border-color:#445934}
+#modes button .icon{width:15px;height:15px}
+.loaded #modes{justify-content:flex-start}
+#full-options{margin:16px 0;font-size:13px;color:#b4bfbb}
+#full-options p{margin:6px 0}
+#full-options a,#storage-note{color:#adbba9}
+#full-options select,#apikey{background:#101516;border:1px solid #384343;padding:8px;border-radius:7px;color:var(--ink);margin-left:6px;font:12px var(--mono)}
+#access-note{width:100%}
+#remember{accent-color:var(--lime)}
+.checkpoint{margin-top:12px}
+.checkpoint .outline{font-size:12px;height:30px}
+#storage-note{display:block;margin-top:5px}
+#scan-panel{margin-top:20px}
+#scan-panel h2{font:600 15px var(--mono)}
+#feed-status{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px;padding:0 20px}
+#feed-status div{display:grid;gap:6px;padding:14px;background:#151b1d;border:1px solid #2b3436;border-radius:10px}
+#feed-status .scanned{border-color:#425332;background:#192017}
+#feed-status .scanned small,#scan-message{color:var(--lime)}
+#feed-status span,#feed-status small,#scan-total,#scan-scope{color:#acb8b7;font:12px var(--mono);text-transform:none;letter-spacing:0}
+#feed-status strong{font:600 21px var(--mono)}
+.scan-summary{justify-content:space-between;padding:16px 20px 6px;font-size:14px}
+#scan-scope{margin:0;padding:4px 20px 18px;overflow-wrap:anywhere;line-height:1.65}
+@media(max-width:600px){
+ #modes button{font-size:12px;padding:7px 9px}
+ #feed-status{padding:0 12px;grid-template-columns:repeat(2,1fr)}
+ #feed-status div{padding:10px}
+ #scan-panel .bar{flex-wrap:wrap;gap:10px}
+ #scan-panel h2{font-size:13px}
+ #scan-panel .actions button{padding:6px 10px}
+ #scan-scope,.scan-summary{padding-left:12px;padding-right:12px}
+ #full-options select,#apikey{max-width:180px}
+}
 #providers{font-size:12px;color:#a0aca7;margin:6px auto;text-align:center}
 .loaded #providers{text-align:left}
 #providers summary{cursor:pointer}

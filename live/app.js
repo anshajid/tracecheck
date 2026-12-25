@@ -1,4 +1,4 @@
-/* global Chain, Bridges */
+/* global Chain, Bridges, historyControls, WalletHistory */
 (() => {
   "use strict";
   const $ = id => document.getElementById(id);
@@ -132,7 +132,7 @@
       metric("Network fee",data.fee ? compact(Chain.decimal(data.fee,18)) : "—",unit),
       metric("Internal "+unit,calls,nfts + " NFTs · " + tokens.length + " ERC-20")
     ] : [
-      metric(data.kind==="follow" ? "Prior block" : unit+" balance",data.kind==="follow" ? number(data.path.at(-1).block) :
+      data.scan ? metric("Through block",number(data.scan.head),data.scan.anchor.tag+" at scan start") : metric(data.kind==="follow" ? "Prior block" : unit+" balance",data.kind==="follow" ? number(data.path.at(-1).block) :
         data.balance == null ? "—" : compact(Chain.decimal(data.balance,18)),data.kind==="follow" ? "Earlier records excluded" : "Provider snapshot"),
       metric("Internal "+unit,calls,data.rows.filter(e=>e.standard===unit).length+" top-level transactions"),
       metric("NFT transfers",nfts,tokens.length + " ERC-20 events"),
@@ -261,6 +261,7 @@
     $("active-net").textContent = net(state.chainId);
     $("external").textContent = net(state.chainId) + " explorer ↗";
     renderBridges();
+    scans.show(state);
     $("archive").hidden=!state.coverage;
     if (state.coverage) {
       const wallet=state.kind==="address";
@@ -298,7 +299,8 @@
       page = 0;
     } else if (assets.has(oldAsset)) $("asset").value = oldAsset;
     $("more").hidden = !state.more.length;
-    $("limit").textContent = state.rows.length + " records loaded · " + (state.more.length ? "More records available" : "No further pages returned") + " · Provider data may be incomplete";
+    $("limit").textContent = state.scan ? state.rows.length+" records loaded · "+state.scanMessage :
+      state.rows.length + " records loaded · " + (state.more.length ? "More records available" : "No further pages returned") + " · Provider data may be incomplete";
     renderKinds();
     stats();
     renderRows(!keep);
@@ -395,7 +397,32 @@
     return {...state,coverage:state.coverage?.concat(p.coverage || []),rows:state.rows.concat(p.rows),notes:state.notes.concat(p.notes),
       more:p.more.concat(p.retry),source:[...new Set(state.source.concat(p.source))]};
   },true);
-  $("lookup").onsubmit = e => { e.preventDefault(); search($("key").value,Number($("chain").value)); };
+  const scans=historyControls({
+    begin() {
+      cancel();
+      $("results").inert=true;
+      $("results").hidden=true;
+      $("save").disabled=true;
+      $("home").hidden=true;
+      document.body.classList.add("loaded");
+    },
+    end() {
+      $("save").disabled=false;
+      $("results").inert=false;
+      $("results").hidden=!state;
+      $("home").hidden=!!state;
+      document.body.classList.toggle("loaded",!!state);
+    },
+    present(data,resumed) {
+      cancel();
+      if (state && !resumed) {
+        stack.push(state);
+        if (stack.length>15) stack.shift();
+      }
+      render(data);
+    }
+  });
+  $("lookup").onsubmit = e => { e.preventDefault(); if (scans.submit()) return; search($("key").value,Number($("chain").value)); };
   $("base-example").onclick = () => search(wallet,8453);
   $("wallet-example").onclick = () => search(wallet,1);
   $("tx-example").onclick = () => search(swap,1);
@@ -414,7 +441,11 @@
   $("save").onclick = () => {
     const {key,kind,time,source,notes,rows,balance,fee,path,more} = state;
     const data = {format:"tracecheck-live/2",chainId:state.chainId,bridges:state.bridges,tokenId:state.nft?.tokenId,assurance:"provider-asserted",key,kind,
-      coverage:state.coverage,observedAt:new Date(time).toISOString(),source,notes,moreAvailable:!!more.length,
+      walletHistory:state.scan && {fromBlock:0,through:state.scan.anchor,
+        started:new Date(state.scan.started).toISOString(),feedsExhausted:WalletHistory.finished(state.scan),
+        skipped:state.scan.skipped,pages:state.scan.pages,
+        feeds:state.scan.feeds.map(f=>({name:f.name,records:f.count,exhausted:!f.pending.length}))},
+      coverage:state.coverage,observedAt:new Date(time).toISOString(),source,notes,moreAvailable:state.scan?!WalletHistory.finished(state.scan):!!more.length,
       scope:"Loaded transactions, internal native transfers, ERC-20, ERC-721, ERC-1155 and indexed bridge records. Unverified snapshot.",balance,fee,path,rows};
     const a = el("a");
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));

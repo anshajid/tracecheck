@@ -1,5 +1,6 @@
 """Build the live explorer and isolated synthetic examples."""
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from live_page import build_live
 from tracecheck.codec import digest, encode
@@ -27,6 +28,15 @@ def showcase(target):
         html = report(*verify(packet), digest(packet), demo_navigation=nav, packet_download=link)
         (target / page).write_bytes(html)
         (target / f"{name}.tcb").write_bytes(packet)
+
+    # Bundle only the freshly generated public demo and the loopback helper.
+    root = Path(__file__).resolve().parent
+    public = list(target.iterdir())
+    with ZipFile(target / "tracecheck-local.zip", "w", ZIP_DEFLATED) as archive:
+        for asset in public:
+            archive.write(asset, "out/showcase/" + asset.name)
+        for file in ("archive-server.mjs", "api/history.mjs", "Start-TraceCheck.cmd", "README.md"):
+            archive.write(root / file, file)
 
 
 if __name__ == "__main__":
